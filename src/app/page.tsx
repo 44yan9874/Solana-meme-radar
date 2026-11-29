@@ -35,8 +35,14 @@ export default function Home() {
   const [selectedChart, setSelectedChart] = useState<string | null>(null);
 
   useEffect(() => {
+  loadTokens();
+
+  const interval = setInterval(() => {
     loadTokens();
-  }, []);
+  }, 60_000);
+
+  return () => clearInterval(interval);
+}, []);
 
   async function loadTokens() {
   if (isFetchingRef.current) return;
