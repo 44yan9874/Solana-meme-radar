@@ -107,6 +107,9 @@ const pairs = pairData.pairs || [];
 
 const solanaPair = pairs
   .filter((pair) => pair.chainId === "solana")
+  // DEX Screener also returns pairs where the queried token is the quote
+  // side; those pairs' name/price/market cap describe the other token.
+  .filter((pair) => pair.baseToken?.address === token.tokenAddress)
   .sort(
     (a, b) =>
               (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0)
@@ -200,8 +203,7 @@ const finalScore = Math.max(0, score - liquidityDropPenalty);
         results.push({
           name: solanaPair.baseToken?.name || "Unknown",
           symbol: solanaPair.baseToken?.symbol || "UNKNOWN",
-          address:
-            solanaPair.baseToken?.address || token.tokenAddress,
+          address: token.tokenAddress,
           priceUsd: solanaPair.priceUsd || "0",
           marketCap,
           liquidity,
