@@ -87,9 +87,10 @@ export async function GET() {
   ).values()
 ).slice(0, 20);
 
-    const results = [];
+    const results: Array<{ score: number; [key: string]: unknown }> = [];
 
-    for (const token of solanaTokens) {
+    // Check up to 5 coins at the same time instead of one by one
+    await runWithLimit(solanaTokens, 5, async (token) => {
       try {
         const pairResponse = await fetch(
           `https://api.dexscreener.com/latest/dex/tokens/${token.tokenAddress}`,
@@ -99,7 +100,7 @@ export async function GET() {
         );
 
         if (!pairResponse.ok) {
-          continue;
+          return;
         }
 
         const pairData = (await pairResponse.json()) as { pairs?: DexPair[] };
@@ -113,7 +114,7 @@ const solanaPair = pairs
           )[0];
 
         if (!solanaPair) {
-          continue;
+          return;
         }
 
 const marketCap = solanaPair.marketCap || solanaPair.fdv || 0;
@@ -125,7 +126,14 @@ const sells24h = solanaPair.txns?.h24?.sells || 0;
 const buyPressure = buys24h + sells24h > 0
   ? buys24h / (buys24h + sells24h)
   : 0;
-const pairCreatedAt = solanaPair.pairCreatedAt || 0;
+// Use the coin's FIRST pair to judge its age. The biggest pair can be
+// brand new even when the coin itself is old, which let old coins through.
+const pairCreatedTimes = pairs
+  .filter((pair) => pair.chainId === "solana" && pair.pairCreatedAt)
+  .map((pair) => pair.pairCreatedAt as number);
+const pairCreatedAt = pairCreatedTimes.length
+  ? Math.min(...pairCreatedTimes)
+  : 0;
 
 const ageMinutes = pairCreatedAt
   ? Math.max(0, Math.floor((Date.now() - pairCreatedAt) / 60000))
@@ -133,7 +141,7 @@ const ageMinutes = pairCreatedAt
   const MAX_AGE_MINUTES = 24 * 60;
 
 if (!pairCreatedAt || ageMinutes > MAX_AGE_MINUTES) {
-  continue;
+  return;
 }
 
 const liquidityDropPercent = await getLiquidityDropPercent(
@@ -226,7 +234,7 @@ socialBreakdown: socialScore.breakdown,
       } catch (error) {
         console.error("Failed to process token:", error);
       }
-    }
+    });
 
     results.sort((a, b) => b.score - a.score);
 
@@ -365,4 +373,23 @@ if (totalTxns >= 20) {
   }
 
   return Math.max(0, Math.min(score, 100));
+}
+
+// Runs `worker` over `items`, at most `limit` at a time.
+async function runWithLimit<T>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<void>
+) {
+  let next = 0;
+  const runners = Array.from(
+    { length: Math.min(limit, items.length) },
+    async () => {
+      while (next < items.length) {
+        const item = items[next++];
+        await worker(item);
+      }
+    }
+  );
+  await Promise.all(runners);
 }

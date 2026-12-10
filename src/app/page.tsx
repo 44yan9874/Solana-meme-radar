@@ -28,21 +28,52 @@ socialBreakdown: {
   score: number;
 };
 
+type Launch = {
+  mint: string;
+  age: string;
+  ageSeconds: number;
+  status: string;
+  dexStatus: "LIVE" | "WAITING_FOR_PAIR";
+  tokenUrl: string;
+  name?: string;
+  symbol?: string;
+  marketCap?: number;
+  liquidity?: number;
+  dexUrl?: string;
+  socialScore?: number;
+};
+
 export default function Home() {
   const [tokens, setTokens] = useState<Token[]>([]);
   const [loading, setLoading] = useState(true);
   const isFetchingRef = useRef(false);
   const [selectedChart, setSelectedChart] = useState<string | null>(null);
+  const [launches, setLaunches] = useState<Launch[]>([]);
+  const [launchesError, setLaunchesError] = useState(false);
 
   useEffect(() => {
   loadTokens();
+  loadLaunches();
 
   const interval = setInterval(() => {
     loadTokens();
+    loadLaunches();
   }, 60_000);
 
   return () => clearInterval(interval);
 }, []);
+
+  async function loadLaunches() {
+    try {
+      const response = await fetch("/api/launches");
+      const data = await response.json();
+      setLaunches(data.launches || []);
+      setLaunchesError(!response.ok);
+    } catch (error) {
+      console.error("Failed to load launches:", error);
+      setLaunchesError(true);
+    }
+  }
 
   async function loadTokens() {
   if (isFetchingRef.current) return;
@@ -92,14 +123,17 @@ export default function Home() {
           <h2 className="text-2xl font-semibold">Live Radar</h2>
 
           <button
-            onClick={loadTokens}
+            onClick={() => {
+              loadTokens();
+              loadLaunches();
+            }}
             className="bg-green-500 hover:bg-green-400 text-black font-semibold px-5 py-2 rounded-lg"
           >
-            Refresh Radar
+            {loading ? "Scanning..." : "Refresh Radar"}
           </button>
         </div>
 
-        {loading ? (
+        {loading && tokens.length === 0 ? (
           <div className="text-gray-400">Scanning Solana...</div>
         ) : tokens.length === 0 ? (
           <div className="border border-gray-800 rounded-xl p-10 text-center">
@@ -272,6 +306,110 @@ TG {token.telegramMembers != null
             </table>
           </div>
         )}
+
+        <section className="mt-12">
+          <h2 className="text-2xl font-semibold mb-1">New Launches</h2>
+          <p className="text-gray-400 text-sm mb-5">
+            Brand-new Pump.fun coins from the last hour. &quot;Waiting&quot; means
+            no trading pair yet; &quot;Live&quot; means it has started trading.
+          </p>
+
+          {launchesError && launches.length === 0 ? (
+            <div className="border border-gray-800 rounded-xl p-6 text-gray-400">
+              Launch scanner unavailable (check HELIUS_API_KEY).
+            </div>
+          ) : launches.length === 0 ? (
+            <div className="border border-gray-800 rounded-xl p-6 text-gray-400">
+              No new launches spotted yet.
+            </div>
+          ) : (
+            <div className="overflow-x-auto border border-gray-800 rounded-xl">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-900 text-gray-400">
+                  <tr>
+                    <th className="p-4 text-left">Coin</th>
+                    <th className="p-4 text-left">Age</th>
+                    <th className="p-4 text-left">Status</th>
+                    <th className="p-4 text-left">Market Cap</th>
+                    <th className="p-4 text-left">Liquidity</th>
+                    <th className="p-4 text-left">Socials</th>
+                    <th className="p-4 text-left">Links</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...launches]
+                    .sort((a, b) => a.ageSeconds - b.ageSeconds)
+                    .map((launch) => (
+                      <tr
+                        key={launch.mint}
+                        className="border-t border-gray-800 hover:bg-gray-950"
+                      >
+                        <td className="p-4">
+                          <div className="font-semibold">
+                            {launch.name || "New coin"}
+                          </div>
+                          <div className="text-gray-500 font-mono text-xs">
+                            {launch.symbol
+                              ? `$${launch.symbol}`
+                              : `${launch.mint.slice(0, 4)}…${launch.mint.slice(-4)}`}
+                          </div>
+                        </td>
+                        <td className="p-4">{launch.age}</td>
+                        <td className="p-4">
+                          <span
+                            className={`px-3 py-1 rounded-full text-xs font-bold ${
+                              launch.dexStatus === "LIVE"
+                                ? "bg-purple-500 text-white"
+                                : "bg-gray-700 text-gray-200"
+                            }`}
+                          >
+                            {launch.dexStatus === "LIVE" ? "Live" : "Waiting"}
+                          </span>
+                        </td>
+                        <td className="p-4">
+                          {launch.marketCap
+                            ? `$${formatNumber(launch.marketCap)}`
+                            : "–"}
+                        </td>
+                        <td className="p-4">
+                          {launch.liquidity
+                            ? `$${formatNumber(launch.liquidity)}`
+                            : "–"}
+                        </td>
+                        <td className="p-4 text-gray-400">
+                          {launch.socialScore != null
+                            ? `${launch.socialScore}/100`
+                            : "–"}
+                        </td>
+                        <td className="p-4">
+                          <div className="flex gap-3">
+                            <a
+                              href={launch.tokenUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-blue-400 hover:underline"
+                            >
+                              Solscan
+                            </a>
+                            {launch.dexUrl && launch.dexUrl !== "#" && (
+                              <a
+                                href={launch.dexUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-blue-400 hover:underline"
+                              >
+                                DEX
+                              </a>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       </div>
    {selectedChart && (
   <div className="mt-8">
