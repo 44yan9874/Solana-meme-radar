@@ -77,6 +77,8 @@ const addresses = [
   console.log("Tracking", addresses.length, "tokens");
 
   let saved = 0;
+  // Count why coins are skipped, so the log explains itself.
+  const skipped = { dexError: 0, noLiquidity: 0, recentSnapshot: 0, failed: 0 };
 
   for (const address of addresses) {
     try {
@@ -86,6 +88,7 @@ const addresses = [
 
       if (!response.ok) {
         console.error("DEX Screener error:", response.status);
+        skipped.dexError++;
         continue;
       }
 
@@ -103,6 +106,7 @@ const pairs = (result.pairs ?? [])
       const liquidity = pairs[0]?.liquidity?.usd;
 
       if (typeof liquidity !== "number" || !Number.isFinite(liquidity) || liquidity < 0) {
+        skipped.noLiquidity++;
         continue;
       }
 
@@ -118,6 +122,7 @@ const pairs = (result.pairs ?? [])
 
       if (latest?.recorded_at &&
           Date.now() - new Date(latest.recorded_at).getTime() < 5 * 60 * 1000) {
+        skipped.recentSnapshot++;
         continue;
       }
 
@@ -130,10 +135,15 @@ const pairs = (result.pairs ?? [])
       saved++;
     } catch (error) {
       console.error("Failed token:", address, error);
+      skipped.failed++;
     }
   }
 
   console.log("Snapshots saved:", saved);
+  console.log("Skipped - no trading pair/liquidity:", skipped.noLiquidity);
+  console.log("Skipped - saved less than 5 min ago:", skipped.recentSnapshot);
+  console.log("Skipped - DEX Screener error:", skipped.dexError);
+  console.log("Skipped - other failure:", skipped.failed);
 }
 
 main().catch(error => {
