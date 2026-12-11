@@ -6,7 +6,15 @@ type DexPair = {
   liquidity?: {
     usd?: number;
   };
+  pairCreatedAt?: number;
 };
+
+// Only track coins younger than this, matching the radar's own age limit.
+const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+// Keep tracking coins saved in this window. Every young coin is saved each
+// run (~5 min), so 30 minutes is enough, and it keeps the row count under
+// Supabase's 1,000-row limit so no coin is dropped at random.
+const TRACKING_WINDOW_MS = 30 * 60 * 1000;
 const url = process.env.SUPABASE_URL;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
@@ -45,7 +53,7 @@ async function discoverSolanaTokens(): Promise<string[]> {
 }
 
 async function main() {
-  const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const cutoff = new Date(Date.now() - TRACKING_WINDOW_MS).toISOString();
 
   const { data, error } = await supabase
     .from("liquidity_snapshots")
@@ -78,7 +86,7 @@ const addresses = [
 
   let saved = 0;
   // Count why coins are skipped, so the log explains itself.
-  const skipped = { dexError: 0, noLiquidity: 0, recentSnapshot: 0, failed: 0 };
+  const skipped = { dexError: 0, noLiquidity: 0, tooOld: 0, recentSnapshot: 0, failed: 0 };
 
   for (const address of addresses) {
     try {
@@ -102,6 +110,18 @@ const pairs = (result.pairs ?? [])
     (a, b) =>
       (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0)
   );
+
+      // Judge age by the coin's FIRST pair, like the radar does: a new big
+      // pair on an old coin would otherwise make the coin look new.
+      const createdTimes = pairs
+        .map((pair) => pair.pairCreatedAt)
+        .filter((t): t is number => typeof t === "number" && t > 0);
+      const firstPairAt = createdTimes.length ? Math.min(...createdTimes) : null;
+
+      if (firstPairAt !== null && Date.now() - firstPairAt > MAX_AGE_MS) {
+        skipped.tooOld++;
+        continue;
+      }
 
       const liquidity = pairs[0]?.liquidity?.usd;
 
@@ -143,6 +163,7 @@ const pairs = (result.pairs ?? [])
 
   console.log("Snapshots saved:", saved);
   console.log("Skipped - no trading pair/liquidity:", skipped.noLiquidity);
+  console.log("Skipped - older than 24 hours:", skipped.tooOld);
   console.log("Skipped - saved less than 4 min ago:", skipped.recentSnapshot);
   console.log("Skipped - DEX Screener error:", skipped.dexError);
   console.log("Skipped - other failure:", skipped.failed);
