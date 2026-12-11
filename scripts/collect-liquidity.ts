@@ -120,8 +120,10 @@ const pairs = (result.pairs ?? [])
 
       if (readError) throw readError;
 
+      // Guard against a doubled run only. Runs are ~5 min apart with jitter,
+      // so a 5-min guard wrongly skipped coins whose last run was a few seconds early.
       if (latest?.recorded_at &&
-          Date.now() - new Date(latest.recorded_at).getTime() < 5 * 60 * 1000) {
+          Date.now() - new Date(latest.recorded_at).getTime() < 4 * 60 * 1000) {
         skipped.recentSnapshot++;
         continue;
       }
@@ -141,7 +143,7 @@ const pairs = (result.pairs ?? [])
 
   console.log("Snapshots saved:", saved);
   console.log("Skipped - no trading pair/liquidity:", skipped.noLiquidity);
-  console.log("Skipped - saved less than 5 min ago:", skipped.recentSnapshot);
+  console.log("Skipped - saved less than 4 min ago:", skipped.recentSnapshot);
   console.log("Skipped - DEX Screener error:", skipped.dexError);
   console.log("Skipped - other failure:", skipped.failed);
 }
