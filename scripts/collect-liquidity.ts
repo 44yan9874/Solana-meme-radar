@@ -15,6 +15,9 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 // run (~5 min), so 30 minutes is enough, and it keeps the row count under
 // Supabase's 1,000-row limit so no coin is dropped at random.
 const TRACKING_WINDOW_MS = 30 * 60 * 1000;
+// Most graduated coins to add each run, and the most coins checked per run.
+const GRADUATED_LIMIT = 60;
+const MAX_TRACKED = 100;
 const url = process.env.SUPABASE_URL;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
@@ -52,6 +55,22 @@ async function discoverSolanaTokens(): Promise<string[]> {
   ].slice(0, 20);
 }
 
+// Coins that graduated from Pump.fun in the last 24 hours, saved by
+// scripts/watch-launches.ts. These are the freshest coins worth watching.
+async function getGraduatedLaunches(): Promise<string[]> {
+  const since = new Date(Date.now() - MAX_AGE_MS).toISOString();
+  const { data, error } = await supabase
+    .from("launches")
+    .select("mint")
+    .eq("status", "GRADUATED")
+    .gte("graduated_at", since)
+    .order("graduated_at", { ascending: false })
+    .limit(GRADUATED_LIMIT);
+
+  if (error) throw error;
+  return (data ?? []).map((row) => row.mint).filter(Boolean);
+}
+
 async function main() {
   const cutoff = new Date(Date.now() - TRACKING_WINDOW_MS).toISOString();
 
@@ -74,12 +93,22 @@ try {
   console.error("Token discovery failed:", error);
 }
 
+let graduatedAddresses: string[] = [];
+
+try {
+  graduatedAddresses = await getGraduatedLaunches();
+  console.log("Graduated launches:", graduatedAddresses.length, "tokens");
+} catch (error) {
+  console.error("Reading graduated launches failed:", error);
+}
+
 const addresses = [
   ...new Set([
     ...discoveredAddresses,
+    ...graduatedAddresses,
     ...(data ?? []).map((row) => row.token_address).filter(Boolean),
   ]),
-].slice(0, 100);
+].slice(0, MAX_TRACKED);
 
 
   console.log("Tracking", addresses.length, "tokens");
