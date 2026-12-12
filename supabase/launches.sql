@@ -22,3 +22,6 @@ create index if not exists launches_status_graduated_idx
 
 -- Only the server (service role key) can read or write this table.
 alter table public.launches enable row level security;
+
+-- New tables made with SQL don't give the server access automatically.
+grant select, insert, update, delete on table public.launches to service_role;
