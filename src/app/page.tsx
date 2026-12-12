@@ -28,6 +28,12 @@ socialBreakdown: {
   score: number;
 };
 
+type FilterSummary = {
+  checked: number;
+  passed: number;
+  dropped: Record<string, number>;
+};
+
 type Launch = {
   mint: string;
   age: string;
@@ -50,6 +56,7 @@ export default function Home() {
   const [selectedChart, setSelectedChart] = useState<string | null>(null);
   const [launches, setLaunches] = useState<Launch[]>([]);
   const [launchesError, setLaunchesError] = useState(false);
+  const [filter, setFilter] = useState<FilterSummary | null>(null);
 
   useEffect(() => {
   loadTokens();
@@ -87,6 +94,7 @@ export default function Home() {
       const data = await response.json();
 
       setTokens(data.tokens || []);
+      setFilter(data.filter || null);
     } catch (error) {
       console.error("Failed to load tokens:", error);
     } finally {
@@ -133,11 +141,26 @@ export default function Home() {
           </button>
         </div>
 
+        {filter && (
+          <p className="text-gray-400 text-sm mb-4">
+            Money filter: {filter.passed} of {filter.checked} coins passed
+            {Object.entries(filter.dropped).some(([, n]) => n > 0) && (
+              <>
+                {" "}· dropped:{" "}
+                {Object.entries(filter.dropped)
+                  .filter(([, n]) => n > 0)
+                  .map(([reason, n]) => `${reason} ${n}`)
+                  .join(", ")}
+              </>
+            )}
+          </p>
+        )}
+
         {loading && tokens.length === 0 ? (
           <div className="text-gray-400">Scanning Solana...</div>
         ) : tokens.length === 0 ? (
           <div className="border border-gray-800 rounded-xl p-10 text-center">
-            No coins found yet.
+            No coins are passing the money filter right now.
           </div>
         ) : (
           <div className="overflow-x-auto border border-gray-800 rounded-xl">
