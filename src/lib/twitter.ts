@@ -2,6 +2,9 @@ export type TwitterMetrics = {
   followers: number | null;
   engagement: number | null;
   mentions24h: number | null;
+  // When the X account was created. A years-old account for a coin
+  // launched today often means a renamed, recycled account.
+  accountCreatedAt: string | null;
 };
 
 export async function getTwitterMetrics(
@@ -12,6 +15,7 @@ export async function getTwitterMetrics(
       followers: null,
       engagement: null,
       mentions24h: null,
+      accountCreatedAt: null,
     };
   }
 
@@ -24,6 +28,7 @@ export async function getTwitterMetrics(
       followers: null,
       engagement: null,
       mentions24h: null,
+      accountCreatedAt: null,
     };
   }
 
@@ -56,6 +61,12 @@ export async function getTwitterMetrics(
         ? user.followers_count
         : null;
 
+    const createdMs =
+      typeof user.created_at === "string" ? Date.parse(user.created_at) : NaN;
+    const accountCreatedAt = Number.isFinite(createdMs)
+      ? new Date(createdMs).toISOString()
+      : null;
+
 const userId = user.id_str ? String(user.id_str) : null;
 
 if (!userId) {
@@ -63,6 +74,7 @@ if (!userId) {
     followers,
     engagement: null,
     mentions24h: null,
+    accountCreatedAt,
   };
 }
 const tweetsResponse = await fetch(
@@ -177,8 +189,9 @@ const mentions24h = mentionTweets.length;
 
     return {
       followers,
-     engagement,
+      engagement,
       mentions24h,
+      accountCreatedAt,
     };
   } catch (error) {
     console.error(`Failed to fetch X metrics for @${username}:`, error);
@@ -187,6 +200,7 @@ const mentions24h = mentionTweets.length;
       followers: null,
       engagement: null,
       mentions24h: null,
+      accountCreatedAt: null,
     };
   }
 }

@@ -6,8 +6,7 @@ import {
   buildTwitterProfileUrl,
 } from "@/social";
 
- import { getTelegramMetrics } from "@/lib/telegram";
-import { getTwitterMetrics } from "@/lib/twitter";
+import { getSocialMetrics } from "@/lib/socialCache";
 import { recordLiquiditySnapshot, getLiquidityDropPercent } from "@/lib/liquidity";
  type BoostedToken = {
   chainId?: string;
@@ -153,16 +152,18 @@ await recordLiquiditySnapshot(token.tokenAddress, liquidity);
 const socialLinks = extractSocialLinks(solanaPair);
 const twitterUsername = extractTwitterUsername(socialLinks.twitter);
 const twitterProfileUrl = buildTwitterProfileUrl(twitterUsername);
-const telegramMetrics = await getTelegramMetrics(
+// Saved social numbers, re-checked at most every 30 minutes per coin.
+const social = await getSocialMetrics(
+  token.tokenAddress,
+  twitterUsername,
   socialLinks.telegram
 );
-const telegramMembers = telegramMetrics.members;
-const twitterMetrics = await getTwitterMetrics(twitterUsername);
+const telegramMembers = social.telegramMembers;
 const socialMetrics = {
-  twitterFollowers: twitterMetrics.followers,
-  twitterEngagement: twitterMetrics.engagement,
+  twitterFollowers: social.twitterFollowers,
+  twitterEngagement: social.twitterEngagement,
   telegramMembers,
-  mentions24h: twitterMetrics.mentions24h,
+  mentions24h: social.mentions24h,
 };
 const socialScore = calculateSocialScore(
   socialLinks,
@@ -230,6 +231,8 @@ telegramMembers,
 website: socialLinks.website,
 socialScore: socialScore.score,
 socialBreakdown: socialScore.breakdown,
+twitterAccountCreatedAt: social.twitterAccountCreatedAt,
+socialCheckedAt: social.checkedAt,
         });
       } catch (error) {
         console.error("Failed to process token:", error);

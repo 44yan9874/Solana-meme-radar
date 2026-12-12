@@ -46,7 +46,9 @@ export function extractSocialLinks(token: TokenSocialInfo): SocialLinks {
 
   const twitter =
     socials.find(
-      (social) => social.type?.toLowerCase() === "twitter"
+      (social) =>
+        social.type?.toLowerCase() === "twitter" ||
+        social.type?.toLowerCase() === "x"
     )?.url || null;
 
   const telegram =
