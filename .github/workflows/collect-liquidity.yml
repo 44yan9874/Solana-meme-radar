@@ -1,22 +1,29 @@
 name: Collect Liquidity Snapshots
 
+# Runs two jobs side by side:
+#  - collect-liquidity: saves liquidity for young coins
+#  - watch-launches: listens ~4.5 min for brand-new Pump.fun coins
 on:
   schedule:
   - cron: '2-59/5 * * * *'
   # Also started every 5 minutes by an outside timer (cron-job.org),
   # because GitHub often runs the schedule above late or skips it.
   workflow_dispatch:
-
-# Never run two collections at once. If one is still going, the
-# next one waits instead of doubling up.
-concurrency:
-  group: collect-liquidity
-  cancel-in-progress: false
+    inputs:
+      dry_run:
+        description: 'Launch listener: only print, save nothing'
+        required: false
+        default: 'false'
 
 jobs:
   collect-liquidity:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Never run two collections at once. If one is still going, the
+    # next one waits instead of doubling up.
+    concurrency:
+      group: collect-liquidity
+      cancel-in-progress: false
 
     steps:
       - name: Checkout repository
@@ -36,3 +43,32 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+  watch-launches:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    # One listener at a time; the next one starts when this one ends.
+    concurrency:
+      group: watch-launches
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Listen for new Pump.fun coins
+        run: npx tsx scripts/watch-launches.ts
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+          LISTEN_SECONDS: '270'

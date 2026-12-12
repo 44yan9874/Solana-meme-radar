@@ -33,7 +33,7 @@ type Launch = {
   age: string;
   ageSeconds: number;
   status: string;
-  dexStatus: "LIVE" | "WAITING_FOR_PAIR";
+  dexStatus: "NEW" | "GRADUATED";
   tokenUrl: string;
   name?: string;
   symbol?: string;
@@ -310,13 +310,14 @@ TG {token.telegramMembers != null
         <section className="mt-12">
           <h2 className="text-2xl font-semibold mb-1">New Launches</h2>
           <p className="text-gray-400 text-sm mb-5">
-            Brand-new Pump.fun coins from the last hour. &quot;Waiting&quot; means
-            no trading pair yet; &quot;Live&quot; means it has started trading.
+            Brand-new Pump.fun coins, caught the moment they are created.
+            &quot;New&quot; means still on Pump.fun&apos;s bonding curve;
+            &quot;Graduated&quot; means it has moved to a proper trading pool.
           </p>
 
           {launchesError && launches.length === 0 ? (
             <div className="border border-gray-800 rounded-xl p-6 text-gray-400">
-              Launch scanner unavailable (check HELIUS_API_KEY).
+              Launch list unavailable (check the Supabase &quot;launches&quot; table).
             </div>
           ) : launches.length === 0 ? (
             <div className="border border-gray-800 rounded-xl p-6 text-gray-400">
@@ -338,7 +339,12 @@ TG {token.telegramMembers != null
                 </thead>
                 <tbody>
                   {[...launches]
-                    .sort((a, b) => a.ageSeconds - b.ageSeconds)
+                    // Graduated coins first, then newest first.
+                    .sort((a, b) =>
+                      a.dexStatus !== b.dexStatus
+                        ? a.dexStatus === "GRADUATED" ? -1 : 1
+                        : a.ageSeconds - b.ageSeconds
+                    )
                     .map((launch) => (
                       <tr
                         key={launch.mint}
@@ -358,12 +364,12 @@ TG {token.telegramMembers != null
                         <td className="p-4">
                           <span
                             className={`px-3 py-1 rounded-full text-xs font-bold ${
-                              launch.dexStatus === "LIVE"
+                              launch.dexStatus === "GRADUATED"
                                 ? "bg-purple-500 text-white"
                                 : "bg-gray-700 text-gray-200"
                             }`}
                           >
-                            {launch.dexStatus === "LIVE" ? "Live" : "Waiting"}
+                            {launch.dexStatus === "GRADUATED" ? "Graduated" : "New"}
                           </span>
                         </td>
                         <td className="p-4">
