@@ -2,6 +2,7 @@ import "dotenv/config";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { runRadar, type RadarToken } from "../src/lib/radar";
 import { trackResults } from "./track-results";
+import { isOffensiveName } from "../src/lib/nameFilter";
 
 // Runs the radar in the background (GitHub Actions, every ~5 minutes) and
 // sends a Telegram message for each coin that scores ALERT_SCORE or more.
@@ -62,7 +63,9 @@ function buildMessage(t: RadarToken) {
   const change1h = typeof t.change1h === "number" ? `${t.change1h > 0 ? "+" : ""}${t.change1h}%` : "–";
 
   const lines = [
-    `🚨 <b>${esc(t.name)}</b> ($${esc(t.symbol)}) — <b>${t.score}/100</b>`,
+    isOffensiveName(String(t.name ?? ""), String(t.symbol ?? ""))
+      ? `🚨 <b>[name hidden — offensive]</b> — <b>${t.score}/100</b>`
+      : `🚨 <b>${esc(t.name)}</b> ($${esc(t.symbol)}) — <b>${t.score}/100</b>`,
     "",
     `💰 MC ${money(t.marketCap)} · Liq ${money(t.liquidity)}`,
     `📈 1h vol ${money(t.volume1h)} · 1h ${esc(change1h)}`,

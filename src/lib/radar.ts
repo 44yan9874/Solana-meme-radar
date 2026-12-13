@@ -10,6 +10,7 @@ import { getSocialMetrics } from "@/lib/socialCache";
 import { recordLiquiditySnapshot, getLiquidityDropPercent } from "@/lib/liquidity";
 import { supabase } from "@/lib/supabase";
 import { getTop10HolderPercent } from "@/lib/holders";
+import { isOffensiveName } from "@/lib/nameFilter";
 import {
   checkMarket,
   checkSafety,
@@ -197,6 +198,7 @@ export async function runRadar(): Promise<RadarResult> {
           address: main.baseToken?.address || address,
           priceUsd: main.priceUsd || "0",
           imageUrl: main.info?.imageUrl ?? null,
+          offensiveName: isOffensiveName(main.baseToken?.name, main.baseToken?.symbol),
           pairAddress: main.pairAddress ?? null,
           dexId: (main as { dexId?: string }).dexId ?? null,
           marketCap,

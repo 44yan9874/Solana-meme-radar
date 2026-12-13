@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { supabase } from "@/lib/supabase";
+import { isOffensiveName } from "@/lib/nameFilter";
 import { calculateSocialScore, extractSocialLinks } from "../../../social";
 
 // New Pump.fun coins are saved to the "launches" table by
@@ -132,6 +133,7 @@ export async function GET() {
         : undefined,
       dexUrl: pair?.url,
       imageUrl: pair?.info?.imageUrl ?? null,
+      offensiveName: isOffensiveName(pair?.baseToken?.name || row.name, pair?.baseToken?.symbol || row.symbol),
       copies: 0,
     };
   });

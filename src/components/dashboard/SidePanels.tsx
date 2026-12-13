@@ -6,6 +6,7 @@ import type { Stats, Token } from "./types";
 import { timeAgo } from "./format";
 import { Change, Panel, StatusDot } from "./ui";
 import { SolChart } from "./SolChart";
+import { isOffensiveName } from "@/lib/nameFilter";
 
 export function MarketOverview({ stats }: { stats: Stats | null }) {
   return (
@@ -65,10 +66,12 @@ export function RecentAlerts({
   stats,
   tokens,
   onSelect,
+  showAllNames,
 }: {
   stats: Stats | null;
   tokens: Token[];
   onSelect: (token: Token) => void;
+  showAllNames: boolean;
 }) {
   const [tab, setTab] = useState<AlertTab>("all");
   const [showAll, setShowAll] = useState(false);
@@ -139,7 +142,10 @@ export function RecentAlerts({
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium">High score token</span>
                     <span className="block truncate text-xs text-gray-400">
-                      {a.symbol || "Coin"} — score {a.score ?? "?"}
+                      {!showAllNames && isOffensiveName(a.symbol)
+                        ? "[name hidden]"
+                        : a.symbol || "Coin"}{" "}
+                      — score {a.score ?? "?"}
                     </span>
                     <span className="block text-[11px] text-gray-600">
                       {timeAgo(a.alerted_at)}

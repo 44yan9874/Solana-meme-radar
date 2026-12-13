@@ -8,6 +8,7 @@ import { MarketOverview, RecentAlerts, ScanningSources } from "@/components/dash
 import { NewLaunches } from "@/components/dashboard/NewLaunches";
 import { Panel, Sparkline, StatusDot } from "@/components/dashboard/ui";
 import { formatCount } from "@/components/dashboard/format";
+import { useShowAllNames } from "@/components/dashboard/namePreference";
 import type { FilterSummary, Launch, LaunchSummary, Stats, Token } from "@/components/dashboard/types";
 
 const REFRESH_MS = 60_000;
@@ -58,6 +59,7 @@ export default function Home() {
   }, [watchlistJson]);
 
   const isFetchingRef = useRef(false);
+  const [showAllNames, setShowAllNames] = useShowAllNames();
 
   function toggleWatch(address: string) {
     const next = new Set(watchlist);
@@ -144,7 +146,13 @@ export default function Home() {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  const highScoreCount = tokens.filter((t) => t.score >= HIGH_SCORE).length;
+  // Coins with slurs in their names are hidden unless the user opts in.
+  const visibleTokens = showAllNames ? tokens : tokens.filter((t) => !t.offensiveName);
+  const visibleLaunches = showAllNames ? launches : launches.filter((l) => !l.offensiveName);
+  const hiddenNames =
+    tokens.length - visibleTokens.length + (launches.length - visibleLaunches.length);
+
+  const highScoreCount = visibleTokens.filter((t) => t.score >= HIGH_SCORE).length;
   const pumpfunLive = !!stats?.online?.pumpfun;
 
   return (
@@ -170,7 +178,23 @@ export default function Home() {
             </div>
           </Panel>
 
-          <div className="order-last w-full sm:order-none sm:ml-auto sm:w-80">
+          <label
+            className="flex cursor-pointer items-center gap-2 text-xs text-gray-400 sm:ml-auto"
+            title="Some coins have slurs or hateful words in their names. They're hidden unless you turn this on."
+          >
+            <input
+              type="checkbox"
+              checked={showAllNames}
+              onChange={(e) => setShowAllNames(e.target.checked)}
+              className="accent-purple-500"
+            />
+            Show all coin names
+            {!showAllNames && hiddenNames > 0 && (
+              <span className="text-gray-600">({hiddenNames} hidden)</span>
+            )}
+          </label>
+
+          <div className="order-last w-full sm:order-none sm:w-80">
             <input
               type="search"
               value={search}
@@ -225,7 +249,7 @@ export default function Home() {
 
             <section id="radar" className="scroll-mt-4">
               <Opportunities
-                tokens={tokens}
+                tokens={visibleTokens}
                 loading={loading}
                 error={radarError}
                 filter={filter}
@@ -242,7 +266,7 @@ export default function Home() {
             </section>
 
             <section id="launches" className="scroll-mt-4">
-              <NewLaunches launches={launches} error={launchesError} summary={launchSummary} />
+              <NewLaunches launches={visibleLaunches} error={launchesError} summary={launchSummary} />
             </section>
           </div>
 
@@ -250,7 +274,7 @@ export default function Home() {
             <MarketOverview stats={stats} />
             <ScanningSources stats={stats} radarOk={!radarError && filter !== null} />
             <section id="alerts" className="scroll-mt-4">
-              <RecentAlerts stats={stats} tokens={tokens} onSelect={setSelected} />
+              <RecentAlerts stats={stats} tokens={visibleTokens} onSelect={setSelected} showAllNames={showAllNames} />
             </section>
           </div>
         </div>

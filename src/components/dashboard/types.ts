@@ -13,6 +13,7 @@ export type Token = {
   symbol: string;
   address: string;
   imageUrl?: string | null;
+  offensiveName?: boolean;
   pairAddress?: string | null;
   dexId?: string | null;
   priceUsd: string;
@@ -65,6 +66,7 @@ export type Launch = {
   volume1h?: number;
   volume24h?: number;
   copies?: number;
+  offensiveName?: boolean;
 };
 
 export type LaunchSummary = {

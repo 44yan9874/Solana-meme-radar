@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { MobileNav, Sidebar } from "@/components/dashboard/Sidebar";
 import { Panel, ScoreBadge } from "@/components/dashboard/ui";
 import { formatUsd, timeAgo } from "@/components/dashboard/format";
+import { useShowAllNames } from "@/components/dashboard/namePreference";
+import { isOffensiveName } from "@/lib/nameFilter";
 
 type Window = { count: number; upShare: number | null; doubledShare: number | null; median: number | null };
 type Summary = {
@@ -49,6 +51,7 @@ export default function AnalyticsPage() {
   const [data, setData] = useState<Results | null>(null);
   const [status, setStatus] = useState<"loading" | "ok" | "missing-table" | "error">("loading");
   const [onlyAlerted, setOnlyAlerted] = useState(false);
+  const [showAllNames] = useShowAllNames();
 
   useEffect(() => {
     let stopped = false;
@@ -198,7 +201,9 @@ export default function AnalyticsPage() {
                             rel="noopener noreferrer"
                             className="font-semibold hover:text-purple-300"
                           >
-                            {r.symbol || r.address.slice(0, 6)}
+                            {!showAllNames && isOffensiveName(r.symbol, r.name)
+                              ? "[name hidden]"
+                              : r.symbol || r.address.slice(0, 6)}
                           </a>
                           {r.alerted && (
                             <span className="ml-2 rounded bg-purple-600/30 px-1.5 py-0.5 text-[10px] text-purple-200">
