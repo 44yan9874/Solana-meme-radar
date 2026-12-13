@@ -1,13 +1,12 @@
 import "dotenv/config";
 import { createClient } from "@supabase/supabase-js";
-import { EarlyScanner } from "./early-scanner";
+import { analyseLaunchUncached } from "../src/lib/launchAnalysis";
 const sb = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
-const scanner = new EarlyScanner(sb, true);
 (async () => {
-  for (let i = 0; i < 3; i++) {
-    console.log(`--- scan ${i + 1}`);
-    await scanner.scan().catch((e) => console.error("scan failed", e));
-    if (i < 2) await new Promise((r) => setTimeout(r, 60_000));
+  const { data } = await sb.from("radar_results").select("token_address,symbol,change_1h,peak_pct,rugged").limit(30);
+  for (const c of data ?? []) {
+    await new Promise((r) => setTimeout(r, 700));
+    const a = await analyseLaunchUncached(c.token_address).catch(() => null);
+    console.log("LA", (c.symbol ?? "").padEnd(11), "1h", String(c.change_1h).padEnd(7), c.rugged ? "RUGGED" : "      ", "|", a?.complete ? `insiders ${((a.bundlePct ?? 0) + (a.creatorPct ?? 0)).toFixed(1)}% (bundle ${a.bundlePct}%, creator ${a.creatorPct}%) early ${a.earlyBuyers.length}` : "incomplete");
   }
-  console.log("EARLYSTATS", JSON.stringify(scanner.stats));
 })();

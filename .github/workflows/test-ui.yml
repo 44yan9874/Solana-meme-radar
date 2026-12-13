@@ -17,16 +17,4 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: npm run build
-      - name: Radar with new checks
-        run: |
-          npx next start -p 3000 > server.log 2>&1 &
-          for i in $(seq 1 30); do curl -s localhost:3000 >/dev/null && break; sleep 1; done
-          for p in / /analytics; do curl -s -o /dev/null -w "PAGE $p %{http_code}\n" localhost:3000$p; done
-          S=$(date +%s); curl -s localhost:3000/api/tokens > t.json; echo "RADARTIME $(( $(date +%s) - S ))s"
-          S=$(date +%s); curl -s localhost:3000/api/tokens > t2.json; echo "RADARTIME2 $(( $(date +%s) - S ))s"
-          node -e 'const d=require("./t.json");console.log("FILTER",d.filter.passed,"/",d.filter.checked);for(const t of d.tokens)console.log("COIN",t.symbol,"score",t.score,"insiders",t.bundlePct,"creator",t.creatorPct,"trades/wallets",t.tradesSampled+"/"+t.tradeWallets,JSON.stringify((t.flags||[]).map(f=>f.text)))'
-          curl -s localhost:3000/api/results | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const d=JSON.parse(s);console.log("RESULTS",JSON.stringify(d.overall).slice(0,400))})'
-          grep -i "error\|failed" server.log | head -5
-      - name: Early scanner (test mode)
-        run: npx tsx scripts/tmp-early-test.ts
+      - run: npx tsx scripts/tmp-early-test.ts

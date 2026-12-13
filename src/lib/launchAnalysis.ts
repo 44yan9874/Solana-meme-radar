@@ -170,19 +170,23 @@ export async function analyseLaunchUncached(mint: string): Promise<LaunchAnalysi
   for (const [account, n] of sends) if (n >= 3) pools.add(account);
   for (const [account, amount] of received) if (amount > supply * 0.5) pools.add(account);
 
-  // Tokens received per wallet, and the block they first bought in.
+  // Tokens each wallet ended up with in each trade (received minus sent).
+  // Routers and aggregators pass tokens straight through, so they net to
+  // zero and aren't counted twice.
   const bought = new Map<string, { amount: number; slot: number }>();
   for (const tx of parsed) {
     if (tx.transactionError) continue;
+    const net = new Map<string, number>();
     for (const t of tx.tokenTransfers ?? []) {
-      if (t.mint !== mint || !t.toUserAccount || !t.tokenAmount) continue;
-      // Only tokens coming out of a pool count as buys (not transfers
-      // between people, and not sells going back into the pool).
-      if (pools.has(t.toUserAccount) || !t.fromUserAccount || !pools.has(t.fromUserAccount)) continue;
-      const wallet = t.toUserAccount;
+      if (t.mint !== mint || !t.tokenAmount) continue;
+      if (t.toUserAccount) net.set(t.toUserAccount, (net.get(t.toUserAccount) ?? 0) + t.tokenAmount);
+      if (t.fromUserAccount) net.set(t.fromUserAccount, (net.get(t.fromUserAccount) ?? 0) - t.tokenAmount);
+    }
+    for (const [wallet, amount] of net) {
+      if (amount <= 0 || pools.has(wallet)) continue;
       const prev = bought.get(wallet);
       bought.set(wallet, {
-        amount: (prev?.amount ?? 0) + t.tokenAmount,
+        amount: (prev?.amount ?? 0) + amount,
         slot: Math.min(prev?.slot ?? Infinity, tx.slot),
       });
     }
@@ -211,7 +215,7 @@ export async function analyseLaunchUncached(mint: string): Promise<LaunchAnalysi
     }
   }
 
-  const pct = (n: number) => Number(((n / supply) * 100).toFixed(1));
+  const pct = (n: number) => Math.min(100, Number(((n / supply) * 100).toFixed(1)));
   return {
     complete: true,
     creator,
