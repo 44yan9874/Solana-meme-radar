@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { createClient } from "@supabase/supabase-js";
 import { EarlyScanner } from "./early-scanner";
+import { AlertFollowUps } from "./alert-followups";
 
 // Listens to PumpPortal's free live feed for new Pump.fun coins and
 // graduations, and saves them to the Supabase "launches" table.
@@ -74,6 +75,7 @@ const supabase =
     : null;
 
 const early = supabase && !DRY_RUN ? new EarlyScanner(supabase) : null;
+const followUps = supabase && !DRY_RUN ? new AlertFollowUps(supabase) : null;
 
 const pendingNew = new Map<string, NewCoinRow>();
 const pendingGraduations = new Map<string, GraduationRow>();
@@ -243,6 +245,11 @@ function listen(until: number): Promise<void> {
           await early.scan();
         } catch (error) {
           console.error("Early scan failed:", error instanceof Error ? error.message : error);
+        }
+        try {
+          await followUps?.run();
+        } catch (error) {
+          console.error("Follow-ups failed:", error instanceof Error ? error.message : error);
         } finally {
           scanning = false;
         }
@@ -291,6 +298,12 @@ async function main() {
       `Early scans: ${early.stats.scans}, coins looked at: ${early.stats.candidates}, ` +
         `passed gates: ${early.stats.passedGates}, blocked for insiders: ${early.stats.blockedInsiders}, ` +
         `early alerts: ${early.stats.alerts}`
+    );
+  }
+  if (followUps) {
+    console.log(
+      `Follow-ups: ${followUps.stats.checks} checks, ${followUps.stats.milestones} milestone message(s), ` +
+        `${followUps.stats.warnings} warning(s)`
     );
   }
 

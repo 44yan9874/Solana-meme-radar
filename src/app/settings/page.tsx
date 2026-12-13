@@ -22,8 +22,9 @@ export default function SettingsPage() {
   return (
     <PageShell page="settings" title="Settings" intro="Display choices are saved in this browser only.">
       {/* Pages (mainly for phones, where the sidebar is hidden) */}
-      <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3 lg:hidden">
+      <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:hidden">
         {[
+          ["/winners", "🏆 Results (3x+)"],
           ["/social", "💬 Social Intelligence"],
           ["/liquidity", "💧 Liquidity Tracker"],
           ["/analytics", "📊 Analytics"],
@@ -130,14 +131,16 @@ export default function SettingsPage() {
             </Rules>
             <Rules title="Alerts & costs">
               <Rule label="🟢 Telegram alert at score" value={`${ALERT_SCORE}+`} />
-              <Rule label="🟢 Only if market cap under" value="$100K" />
-              <Rule label="🟢 Only if younger than" value="60 min" />
+              <Rule label="🟢 Only if market cap under" value="$50K" />
+              <Rule label="🟢 Only if younger than" value="20 min" />
               <Rule label="Alerts per coin" value="once" />
               <Rule label="Background scan" value="every 5 min" />
               <Rule label="X checks budget" value={`$${DAILY_X_BUDGET_USD} / day`} />
               <Rule label="X profile re-check" value="every 30 min" />
               <Rule label="X mentions (top 5 coins)" value="every 2 h" />
               <Rule label="🟡 Early: coin age" value="2–30 min" />
+              <Rule label="🟡 Early: market cap" value="$5K–$150K" />
+              <Rule label="🟡 Follow-ups" value="2x/3x/5x/10x, and −40% from high" />
               <Rule label="🟡 Early: last 5 min" value="15+ buys, 1.3× sells, $1.5K+" />
               <Rule label="🟡 Early alert at early score" value="60+" />
               <Rule label="🟡 Early: blocked if insiders hold" value="40%+ (creator 20%+)" />

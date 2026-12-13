@@ -15,6 +15,9 @@ export const EARLY = {
   minAgeMin: 2,
   maxAgeMin: 30,
   minMarketCapUsd: 5_000,
+  // Past this it isn't early any more (also keeps out big established
+  // tokens that show up in the feed).
+  maxMarketCapUsd: 150_000,
   minBuys5m: 15,
   // buys must be at least this many times the sells in the last 5 minutes
   minBuySellRatio: 1.3,
@@ -139,6 +142,9 @@ export class EarlyScanner {
       .select("mint, name, symbol, creator, uri, status, initial_buy_sol, created_at")
       .gte("created_at", new Date(now - EARLY.maxAgeMin * MIN).toISOString())
       .lte("created_at", new Date(now - EARLY.minAgeMin * MIN).toISOString())
+      // Only real launches: rows made from a graduation of a coin we never
+      // saw launch have no creator (and a made-up "created" time).
+      .not("creator", "is", null)
       .limit(1000);
     if (error) throw error;
 
@@ -268,8 +274,10 @@ export class EarlyScanner {
 function passesGates(p: Pair) {
   const buys = p.txns?.m5?.buys ?? 0;
   const sells = p.txns?.m5?.sells ?? 0;
+  const mc = p.marketCap || p.fdv || 0;
   return (
-    (p.marketCap || p.fdv || 0) >= EARLY.minMarketCapUsd &&
+    mc >= EARLY.minMarketCapUsd &&
+    mc <= EARLY.maxMarketCapUsd &&
     buys >= EARLY.minBuys5m &&
     buys >= sells * EARLY.minBuySellRatio &&
     (p.volume?.m5 ?? 0) >= EARLY.minVolume5mUsd &&

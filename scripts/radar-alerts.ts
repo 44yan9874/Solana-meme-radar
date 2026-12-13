@@ -14,8 +14,10 @@ import { esc, money, sendTelegram } from "./telegram";
 
 const ALERT_SCORE = Number(process.env.ALERT_SCORE || 65);
 // Only alert while there's still room to run: small and young coins.
-const ALERT_MAX_MARKET_CAP = Number(process.env.ALERT_MAX_MARKET_CAP || 100_000);
-const ALERT_MAX_AGE_MIN = Number(process.env.ALERT_MAX_AGE_MIN || 60);
+// The 🟡 early alerts catch coins far earlier; 🟢 alerts are only for the
+// rare coin that's still small and fresh when it reaches the radar.
+const ALERT_MAX_MARKET_CAP = Number(process.env.ALERT_MAX_MARKET_CAP || 50_000);
+const ALERT_MAX_AGE_MIN = Number(process.env.ALERT_MAX_AGE_MIN || 20);
 // Never send more than this many alerts in one run.
 const MAX_ALERTS_PER_RUN = 5;
 
