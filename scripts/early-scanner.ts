@@ -18,8 +18,11 @@ export const EARLY = {
   // buys must be at least this many times the sells in the last 5 minutes
   minBuySellRatio: 1.5,
   minVolume5mUsd: 2_000,
-  // copycats: another coin with the same name launched earlier in this window
+  // copycats: another coin with the same name launched earlier in this
+  // window. Not thrown out (sometimes a copy is the one people trade), but
+  // they lose points and the alert warns about it.
   copycatWindowH: 6,
+  copycatPenalty: 15,
   // a creator with this many launches in the window is a serial launcher
   maxLaunchesPerCreator: 3,
   alertScore: Number(process.env.EARLY_ALERT_SCORE || 60),
@@ -61,7 +64,11 @@ type Socials = { twitter: string | null; telegram: string | null; website: strin
 const normalise = (t: string | null) => (t ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 export class EarlyScanner {
-  private context: { copycats: Set<string>; serialCreators: Set<string>; loadedAt: number } | null = null;
+  private context: {
+    copies: Map<string, number>;
+    serialCreators: Set<string>;
+    loadedAt: number;
+  } | null = null;
   private alerted = new Set<string>();
   private socialsCache = new Map<string, Socials>();
   stats = { scans: 0, candidates: 0, passedGates: 0, alerts: 0 };
@@ -89,19 +96,23 @@ export class EarlyScanner {
       if (!data || data.length < 1000) break;
     }
 
-    const firstByName = new Map<string, string>();
-    const copycats = new Set<string>();
+    // How many coins share each name; every coin after the first is a copy.
+    const byName = new Map<string, string[]>();
     const perCreator = new Map<string, number>();
     for (const r of rows) {
       const key = `${normalise(r.name)}|${normalise(r.symbol)}`;
-      if (firstByName.has(key)) copycats.add(r.mint);
-      else firstByName.set(key, r.mint);
+      byName.set(key, [...(byName.get(key) ?? []), r.mint]);
       if (r.creator) perCreator.set(r.creator, (perCreator.get(r.creator) ?? 0) + 1);
+    }
+    const copies = new Map<string, number>();
+    for (const mints of byName.values()) {
+      if (mints.length < 2) continue;
+      mints.slice(1).forEach((m) => copies.set(m, mints.length - 1));
     }
     const serialCreators = new Set(
       [...perCreator].filter(([, n]) => n >= EARLY.maxLaunchesPerCreator).map(([c]) => c)
     );
-    this.context = { copycats, serialCreators, loadedAt: Date.now() };
+    this.context = { copies, serialCreators, loadedAt: Date.now() };
 
     // Coins already alerted (in earlier runs) are never alerted again.
     const { data: done } = await this.supabase
@@ -129,9 +140,7 @@ export class EarlyScanner {
     // Cheap checks first, so we only look up coins worth looking at.
     const rows = ((data ?? []) as LaunchRow[]).filter(
       (r) =>
-        !this.alerted.has(r.mint) &&
-        !ctx.copycats.has(r.mint) &&
-        !(r.creator && ctx.serialCreators.has(r.creator))
+        !this.alerted.has(r.mint) && !(r.creator && ctx.serialCreators.has(r.creator))
     );
     this.stats.candidates += rows.length;
     if (!rows.length) return;
@@ -144,13 +153,22 @@ export class EarlyScanner {
     }
     this.stats.passedGates += passed.length;
 
-    const scored: { row: LaunchRow; pair: Pair; socials: Socials; score: number; ageMin: number }[] = [];
+    const scored: {
+      row: LaunchRow;
+      pair: Pair;
+      socials: Socials;
+      score: number;
+      ageMin: number;
+      copies: number;
+    }[] = [];
     for (const { row, pair } of passed) {
       const socials = await this.socialsFor(row, pair);
       // No X, Telegram or website at all: the rugs we checked all looked like this.
       if (!socials.twitter && !socials.telegram && !socials.website) continue;
       const ageMin = Math.floor((now - new Date(row.created_at).getTime()) / MIN);
-      scored.push({ row, pair, socials, ageMin, score: earlyScore(pair, socials, ageMin, row) });
+      const copies = ctx.copies.get(row.mint) ?? 0;
+      const score = earlyScore(pair, socials, ageMin, row) - (copies ? EARLY.copycatPenalty : 0);
+      scored.push({ row, pair, socials, ageMin, copies, score: Math.max(0, score) });
     }
 
     const toAlert = scored
@@ -165,7 +183,7 @@ export class EarlyScanner {
             `${s.pair.baseToken?.symbol} age ${s.ageMin}m MC ${money(s.pair.marketCap)} ` +
             `5m ${s.pair.txns?.m5?.buys}b/${s.pair.txns?.m5?.sells}s ${money(s.pair.volume?.m5)} ` +
             `${s.pair.priceChange?.m5 ?? "-"}% ${s.pair.dexId} socials ${[s.socials.twitter && "X", s.socials.telegram && "TG", s.socials.website && "web"].filter(Boolean).join("+")} ` +
-            `${s.pair.url ?? ""}`
+            `${s.copies ? `copies ${s.copies} ` : ""}${s.pair.url ?? ""}`
         );
       }
       console.log(`[dry] scan: ${rows.length} candidates, ${passed.length} passed gates, ${scored.length} with socials`);
@@ -268,6 +286,7 @@ function earlyMessage(s: {
   socials: Socials;
   score: number;
   ageMin: number;
+  copies: number;
 }) {
   const { row, pair, socials } = s;
   const name = pair.baseToken?.name ?? row.name ?? "New coin";
@@ -295,6 +314,9 @@ function earlyMessage(s: {
     `🔥 Last 5 min: ${pair.txns?.m5?.buys ?? 0} buys / ${pair.txns?.m5?.sells ?? 0} sells · ${money(pair.volume?.m5)} traded` +
       (typeof change5m === "number" ? ` · ${change5m > 0 ? "+" : ""}${change5m}%` : ""),
     dev > 0 ? `👤 Creator bought ${dev.toFixed(2)} SOL at launch` : `👤 Creator didn't buy at launch`,
+    ...(s.copies
+      ? [`⚠ ${s.copies} other coin${s.copies === 1 ? "" : "s"} launched with this name — check the address`]
+      : []),
     "",
     links.join(" · "),
     `<code>${esc(row.mint)}</code>`,
