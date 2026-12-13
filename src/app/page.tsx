@@ -8,7 +8,7 @@ import { MarketOverview, RecentAlerts, ScanningSources } from "@/components/dash
 import { NewLaunches } from "@/components/dashboard/NewLaunches";
 import { Panel, Sparkline, StatusDot } from "@/components/dashboard/ui";
 import { formatCount } from "@/components/dashboard/format";
-import type { FilterSummary, Launch, Stats, Token } from "@/components/dashboard/types";
+import type { FilterSummary, Launch, LaunchSummary, Stats, Token } from "@/components/dashboard/types";
 
 const REFRESH_MS = 60_000;
 const WATCHLIST_KEY = "smr-watchlist";
@@ -39,6 +39,7 @@ export default function Home() {
   const [radarError, setRadarError] = useState(false);
   const [launches, setLaunches] = useState<Launch[]>([]);
   const [launchesError, setLaunchesError] = useState(false);
+  const [launchSummary, setLaunchSummary] = useState<LaunchSummary | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
 
   const [tab, setTab] = useState<Tab>("all");
@@ -94,6 +95,7 @@ export default function Home() {
       const response = await fetch("/api/launches");
       const data = await response.json();
       setLaunches(data.launches || []);
+      setLaunchSummary(data.hidden ? { checked: data.checked ?? 0, hidden: data.hidden } : null);
       setLaunchesError(!response.ok);
     } catch (error) {
       console.error("Failed to load launches:", error);
@@ -143,7 +145,7 @@ export default function Home() {
   }
 
   const highScoreCount = tokens.filter((t) => t.score >= HIGH_SCORE).length;
-  const pumpfunLive = !!stats?.online.pumpfun;
+  const pumpfunLive = !!stats?.online?.pumpfun;
 
   return (
     <div className="flex min-h-screen bg-[#05040b] text-white [background-image:radial-gradient(ellipse_at_top_left,rgba(124,58,237,0.18),transparent_45%),radial-gradient(ellipse_at_bottom_right,rgba(168,85,247,0.12),transparent_45%)]">
@@ -240,7 +242,7 @@ export default function Home() {
             </section>
 
             <section id="launches" className="scroll-mt-4">
-              <NewLaunches launches={launches} error={launchesError} />
+              <NewLaunches launches={launches} error={launchesError} summary={launchSummary} />
             </section>
           </div>
 

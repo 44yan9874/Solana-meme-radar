@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 export type NavTarget = "dashboard" | "radar" | "launches" | "watchlist" | "alerts";
 
 const ITEMS: { id: NavTarget; label: string; icon: string }[] = [
@@ -10,8 +12,11 @@ const ITEMS: { id: NavTarget; label: string; icon: string }[] = [
   { id: "alerts", label: "Alerts", icon: "🔔" },
 ];
 
+// Separate pages.
+const PAGES = [{ href: "/analytics", label: "Analytics", icon: "📊" }];
+
 // Shown but not built yet, so nobody mistakes them for working features.
-const SOON = ["Social Intelligence", "Liquidity Tracker", "Analytics", "Settings"];
+const SOON = ["Social Intelligence", "Liquidity Tracker", "Settings"];
 
 export function Logo() {
   return (
@@ -26,13 +31,24 @@ export function Logo() {
   );
 }
 
+// On the dashboard, onNavigate scrolls to a section; on other pages the
+// items are links back to the dashboard.
 export function Sidebar({
   active,
   onNavigate,
+  page = "dashboard",
 }: {
-  active: NavTarget;
-  onNavigate: (target: NavTarget) => void;
+  active?: NavTarget;
+  onNavigate?: (target: NavTarget) => void;
+  page?: "dashboard" | "analytics";
 }) {
+  const itemClass = (on: boolean) =>
+    `flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${
+      on
+        ? "bg-gradient-to-r from-purple-600 to-violet-600 font-semibold text-white shadow-[0_0_24px_-6px_rgba(168,85,247,0.8)]"
+        : "text-gray-300 hover:bg-purple-500/10 hover:text-white"
+    }`;
+
   return (
     <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-purple-500/10 px-4 py-6 lg:flex">
       <div className="mb-8 px-2">
@@ -40,20 +56,33 @@ export function Sidebar({
       </div>
 
       <nav className="flex flex-col gap-1">
-        {ITEMS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => onNavigate(item.id)}
-            className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${
-              active === item.id
-                ? "bg-gradient-to-r from-purple-600 to-violet-600 font-semibold text-white shadow-[0_0_24px_-6px_rgba(168,85,247,0.8)]"
-                : "text-gray-300 hover:bg-purple-500/10 hover:text-white"
-            }`}
-          >
-            <span className="w-5 text-center">{item.icon}</span>
-            {item.label}
-          </button>
+        {ITEMS.map((item) =>
+          onNavigate ? (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onNavigate(item.id)}
+              className={itemClass(page === "dashboard" && active === item.id)}
+            >
+              <span className="w-5 text-center">{item.icon}</span>
+              {item.label}
+            </button>
+          ) : (
+            <Link
+              key={item.id}
+              href={item.id === "dashboard" ? "/" : `/#${item.id === "watchlist" ? "radar" : item.id}`}
+              className={itemClass(false)}
+            >
+              <span className="w-5 text-center">{item.icon}</span>
+              {item.label}
+            </Link>
+          )
+        )}
+        {PAGES.map((p) => (
+          <Link key={p.href} href={p.href} className={itemClass(page === "analytics")}>
+            <span className="w-5 text-center">{p.icon}</span>
+            {p.label}
+          </Link>
         ))}
 
         <div className="mt-4 border-t border-purple-500/10 pt-4">
@@ -81,26 +110,48 @@ export function Sidebar({
 export function MobileNav({
   active,
   onNavigate,
+  page = "dashboard",
 }: {
-  active: NavTarget;
-  onNavigate: (target: NavTarget) => void;
+  active?: NavTarget;
+  onNavigate?: (target: NavTarget) => void;
+  page?: "dashboard" | "analytics";
 }) {
-  const items = ITEMS.filter((i) => i.id !== "dashboard");
+  const items = ITEMS.filter((i) => i.id !== "dashboard" && i.id !== "launches");
   return (
     <nav className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-purple-500/20 bg-[#0a0816]/95 px-2 pb-[max(env(safe-area-inset-bottom),8px)] pt-2 backdrop-blur lg:hidden">
-      {items.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          onClick={() => onNavigate(item.id)}
-          className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] ${
-            active === item.id ? "text-purple-300" : "text-gray-500"
-          }`}
-        >
-          <span className="text-lg leading-none">{item.icon}</span>
-          {item.label.replace("Live ", "").replace("New ", "")}
-        </button>
-      ))}
+      {items.map((item) =>
+        onNavigate ? (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onNavigate(item.id)}
+            className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] ${
+              page === "dashboard" && active === item.id ? "text-purple-300" : "text-gray-500"
+            }`}
+          >
+            <span className="text-lg leading-none">{item.icon}</span>
+            {item.label.replace("Live ", "")}
+          </button>
+        ) : (
+          <Link
+            key={item.id}
+            href={`/#${item.id === "watchlist" ? "radar" : item.id}`}
+            className="flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] text-gray-500"
+          >
+            <span className="text-lg leading-none">{item.icon}</span>
+            {item.label.replace("Live ", "")}
+          </Link>
+        )
+      )}
+      <Link
+        href="/analytics"
+        className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] ${
+          page === "analytics" ? "text-purple-300" : "text-gray-500"
+        }`}
+      >
+        <span className="text-lg leading-none">📊</span>
+        Results
+      </Link>
     </nav>
   );
 }

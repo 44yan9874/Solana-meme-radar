@@ -1,26 +1,42 @@
 "use client";
 
-import type { Launch } from "./types";
+import type { Launch, LaunchSummary } from "./types";
 import { formatUsd, shortAddress } from "./format";
 import { Panel, TokenAvatar } from "./ui";
 
-export function NewLaunches({ launches, error }: { launches: Launch[]; error: boolean }) {
-  const sorted = [...launches].sort((a, b) =>
-    a.dexStatus !== b.dexStatus ? (a.dexStatus === "GRADUATED" ? -1 : 1) : a.ageSeconds - b.ageSeconds
-  );
+export function NewLaunches({
+  launches,
+  error,
+  summary,
+}: {
+  launches: Launch[];
+  error: boolean;
+  summary: LaunchSummary | null;
+}) {
+  // The server already sorts: graduated first, then busiest.
+  const sorted = launches;
 
   return (
     <Panel className="p-4 sm:p-5">
       <h2 className="text-lg font-semibold">New Launches</h2>
       <p className="mt-1 text-xs text-gray-500">
-        Pump.fun coins caught the moment they&apos;re created. <b className="text-purple-300">Graduated</b> =
-        moved to a proper trading pool. Most new coins fail — these aren&apos;t filtered yet.
+        Pump.fun coins from the last hour, plus coins that{" "}
+        <b className="text-purple-300">graduated</b> to a proper trading pool today — only ones with real
+        trading. Busiest first.
       </p>
+      {summary && (
+        <p className="mt-1 text-xs text-gray-600">
+          Checked {summary.checked} · hidden: {summary.hidden.quiet} with no trading,{" "}
+          {summary.hidden.dead} dead or pulled, {summary.hidden.copycats} copycats
+        </p>
+      )}
 
       {error && launches.length === 0 ? (
         <p className="py-10 text-center text-sm text-gray-500">Launch list unavailable.</p>
       ) : launches.length === 0 ? (
-        <p className="py-10 text-center text-sm text-gray-500">No new launches spotted yet.</p>
+        <p className="py-10 text-center text-sm text-gray-500">
+          No new coins with real trading right now.
+        </p>
       ) : (
         <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 2xl:grid-cols-3">
           {sorted.map((l) => {
@@ -39,7 +55,13 @@ export function NewLaunches({ launches, error }: { launches: Launch[]; error: bo
                   <div className="truncate text-xs text-gray-500">
                     {label} · {l.age}
                     {l.marketCap ? ` · ${formatUsd(l.marketCap)} MC` : ""}
+                    {l.volume1h ? ` · ${formatUsd(l.volume1h)} vol 1h` : ""}
                   </div>
+                  {!!l.copies && (
+                    <div className="text-[11px] text-yellow-400/90">
+                      ⚠ {l.copies} copycat{l.copies === 1 ? "" : "s"} with this name — check the address
+                    </div>
+                  )}
                 </div>
                 <span
                   className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold ${

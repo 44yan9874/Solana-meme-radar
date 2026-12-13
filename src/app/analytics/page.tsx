@@ -1,0 +1,259 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { MobileNav, Sidebar } from "@/components/dashboard/Sidebar";
+import { Panel, ScoreBadge } from "@/components/dashboard/ui";
+import { formatUsd, timeAgo } from "@/components/dashboard/format";
+
+type Window = { count: number; upShare: number | null; doubledShare: number | null; median: number | null };
+type Summary = {
+  coins: number;
+  after1h: Window;
+  after6h: Window;
+  after24h: Window;
+  medianPeak: number | null;
+  hit50Share: number | null;
+  rugShare: number | null;
+};
+type ResultRow = {
+  address: string;
+  symbol: string | null;
+  name: string | null;
+  firstSeenAt: string;
+  score: number | null;
+  maxScore: number | null;
+  alerted: boolean;
+  marketCapAtFirst: number | null;
+  change1h: number | null;
+  change6h: number | null;
+  change24h: number | null;
+  peakPct: number | null;
+  lowPct: number | null;
+  rugged: boolean;
+};
+type Results = {
+  days: number;
+  overall: Summary;
+  alerted: Summary;
+  bands: (Summary & { label: string })[];
+  rows: ResultRow[];
+};
+
+const share = (v: number | null) => (v === null ? "–" : `${Math.round(v * 100)}%`);
+const change = (v: number | null) =>
+  v === null ? "–" : `${v > 0 ? "+" : ""}${Math.abs(v) >= 100 ? Math.round(v) : v.toFixed(1)}%`;
+const tone = (v: number | null) =>
+  v === null ? "text-gray-500" : v > 0 ? "text-green-400" : v < 0 ? "text-red-400" : "text-gray-300";
+
+export default function AnalyticsPage() {
+  const [data, setData] = useState<Results | null>(null);
+  const [status, setStatus] = useState<"loading" | "ok" | "missing-table" | "error">("loading");
+  const [onlyAlerted, setOnlyAlerted] = useState(false);
+
+  useEffect(() => {
+    let stopped = false;
+    async function load() {
+      try {
+        const response = await fetch("/api/results");
+        const json = await response.json();
+        if (stopped) return;
+        if (!response.ok) {
+          setStatus(json.error === "missing-table" ? "missing-table" : "error");
+          return;
+        }
+        setData(json);
+        setStatus("ok");
+      } catch {
+        if (!stopped) setStatus("error");
+      }
+    }
+    load();
+    const timer = setInterval(load, 120_000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, []);
+
+  const rows = (data?.rows ?? []).filter((r) => !onlyAlerted || r.alerted);
+
+  return (
+    <div className="flex min-h-screen bg-[#05040b] text-white [background-image:radial-gradient(ellipse_at_top_left,rgba(124,58,237,0.18),transparent_45%)]">
+      <Sidebar page="analytics" />
+      <main className="min-w-0 flex-1 px-4 pb-28 pt-6 sm:px-6 lg:pb-10">
+        <h1 className="text-2xl font-bold">Results Tracker</h1>
+        <p className="mt-1 max-w-3xl text-sm text-gray-400">
+          Every coin the radar scores is recorded when it&apos;s first spotted, then checked 1 hour,
+          6 hours and 24 hours later. This shows whether high scores really do better — and is
+          how we tune the score. Last {data?.days ?? 7} days.
+        </p>
+
+        {status === "loading" ? (
+          <p className="mt-10 text-gray-500">Loading results…</p>
+        ) : status === "missing-table" ? (
+          <Panel className="mt-6 p-5 text-sm text-gray-300">
+            The results table hasn&apos;t been created yet. Run <code>supabase/radar_results.sql</code>{" "}
+            in the Supabase SQL Editor.
+          </Panel>
+        ) : status === "error" || !data ? (
+          <p className="mt-10 text-gray-500">Results unavailable right now.</p>
+        ) : data.overall.coins === 0 ? (
+          <Panel className="mt-6 p-5 text-sm text-gray-300">
+            Nothing tracked yet. Coins are recorded every 5 minutes; the first 1-hour results
+            appear about an hour after that.
+          </Panel>
+        ) : (
+          <>
+            {/* Headline numbers */}
+            <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+              <Stat label="Coins tracked" value={String(data.overall.coins)} />
+              <Stat label="Up after 1h" value={share(data.overall.after1h.upShare)} sub={`of ${data.overall.after1h.count} checked`} />
+              <Stat label="Up after 6h" value={share(data.overall.after6h.upShare)} sub={`of ${data.overall.after6h.count} checked`} />
+              <Stat label="Up after 24h" value={share(data.overall.after24h.upShare)} sub={`of ${data.overall.after24h.count} checked`} />
+              <Stat label="Hit +50% at some point" value={share(data.overall.hit50Share)} />
+              <Stat label="Rugged" value={share(data.overall.rugShare)} bad />
+            </div>
+
+            {/* By score */}
+            <Panel className="mt-5 overflow-x-auto p-4 sm:p-5">
+              <h2 className="font-semibold">By score when first spotted</h2>
+              <p className="mt-1 text-xs text-gray-500">
+                If the score works, higher rows should show more coins up and fewer rugs. Small
+                numbers of coins can mislead — wait for at least 20–30 per row.
+              </p>
+              <table className="mt-3 w-full whitespace-nowrap text-sm">
+                <thead className="text-[11px] uppercase tracking-wide text-gray-500">
+                  <tr className="border-b border-purple-500/10">
+                    <th className="px-2 py-2 text-left font-medium">Score</th>
+                    <th className="px-2 py-2 text-right font-medium">Coins</th>
+                    <th className="px-2 py-2 text-right font-medium">Up 1h</th>
+                    <th className="px-2 py-2 text-right font-medium">Median 1h</th>
+                    <th className="px-2 py-2 text-right font-medium">Up 6h</th>
+                    <th className="px-2 py-2 text-right font-medium">Median 6h</th>
+                    <th className="px-2 py-2 text-right font-medium">Up 24h</th>
+                    <th className="px-2 py-2 text-right font-medium">Median 24h</th>
+                    <th className="px-2 py-2 text-right font-medium">Hit +50%</th>
+                    <th className="px-2 py-2 text-right font-medium">Rugged</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...data.bands, { ...data.alerted, label: "Alerted coins" }].map((b) => (
+                    <tr
+                      key={b.label}
+                      className={`border-b border-purple-500/5 ${b.label === "Alerted coins" ? "bg-purple-500/5 font-semibold" : ""}`}
+                    >
+                      <td className="px-2 py-2.5">{b.label}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{b.coins}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{share(b.after1h.upShare)}</td>
+                      <td className={`px-2 py-2.5 text-right tabular-nums ${tone(b.after1h.median)}`}>{change(b.after1h.median)}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{share(b.after6h.upShare)}</td>
+                      <td className={`px-2 py-2.5 text-right tabular-nums ${tone(b.after6h.median)}`}>{change(b.after6h.median)}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{share(b.after24h.upShare)}</td>
+                      <td className={`px-2 py-2.5 text-right tabular-nums ${tone(b.after24h.median)}`}>{change(b.after24h.median)}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{share(b.hit50Share)}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums text-red-300">{share(b.rugShare)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Panel>
+
+            {/* Every coin */}
+            <Panel className="mt-5 p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-semibold">Every coin</h2>
+                <label className="flex items-center gap-2 text-xs text-gray-400">
+                  <input
+                    type="checkbox"
+                    checked={onlyAlerted}
+                    onChange={(e) => setOnlyAlerted(e.target.checked)}
+                    className="accent-purple-500"
+                  />
+                  Only alerted coins
+                </label>
+              </div>
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full whitespace-nowrap text-sm">
+                  <thead className="text-[11px] uppercase tracking-wide text-gray-500">
+                    <tr className="border-b border-purple-500/10">
+                      <th className="px-2 py-2 text-left font-medium">Coin</th>
+                      <th className="px-2 py-2 text-left font-medium">Spotted</th>
+                      <th className="px-2 py-2 text-left font-medium">Score</th>
+                      <th className="px-2 py-2 text-right font-medium">MC then</th>
+                      <th className="px-2 py-2 text-right font-medium">1h</th>
+                      <th className="px-2 py-2 text-right font-medium">6h</th>
+                      <th className="px-2 py-2 text-right font-medium">24h</th>
+                      <th className="px-2 py-2 text-right font-medium">Best</th>
+                      <th className="px-2 py-2 text-right font-medium">Worst</th>
+                      <th className="px-2 py-2 text-left font-medium"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((r) => (
+                      <tr key={r.address} className="border-b border-purple-500/5">
+                        <td className="px-2 py-2.5">
+                          <a
+                            href={`https://dexscreener.com/solana/${r.address}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold hover:text-purple-300"
+                          >
+                            {r.symbol || r.address.slice(0, 6)}
+                          </a>
+                          {r.alerted && (
+                            <span className="ml-2 rounded bg-purple-600/30 px-1.5 py-0.5 text-[10px] text-purple-200">
+                              alerted
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-2 py-2.5 text-gray-400">{timeAgo(r.firstSeenAt)}</td>
+                        <td className="px-2 py-2.5">
+                          {r.score !== null && <ScoreBadge score={r.score} />}
+                          {r.maxScore !== null && r.score !== null && r.maxScore > r.score && (
+                            <span className="ml-1 text-xs text-gray-500">→{r.maxScore}</span>
+                          )}
+                        </td>
+                        <td className="px-2 py-2.5 text-right tabular-nums">{formatUsd(r.marketCapAtFirst)}</td>
+                        <td className={`px-2 py-2.5 text-right tabular-nums ${tone(r.change1h)}`}>{change(r.change1h)}</td>
+                        <td className={`px-2 py-2.5 text-right tabular-nums ${tone(r.change6h)}`}>{change(r.change6h)}</td>
+                        <td className={`px-2 py-2.5 text-right tabular-nums ${tone(r.change24h)}`}>{change(r.change24h)}</td>
+                        <td className={`px-2 py-2.5 text-right tabular-nums ${tone(r.peakPct)}`}>{change(r.peakPct)}</td>
+                        <td className={`px-2 py-2.5 text-right tabular-nums ${tone(r.lowPct)}`}>{change(r.lowPct)}</td>
+                        <td className="px-2 py-2.5">
+                          {r.rugged ? (
+                            <span className="rounded border border-red-500/40 bg-red-500/10 px-2 py-0.5 text-xs text-red-300">
+                              Rugged
+                            </span>
+                          ) : r.change1h === null ? (
+                            <span className="text-xs text-gray-500">waiting for 1h</span>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Panel>
+
+            <p className="mt-4 text-xs text-gray-600">
+              Prices from GeckoTerminal candles. &quot;Best&quot; and &quot;Worst&quot; are the highest
+              and lowest points after being spotted. Past results don&apos;t predict future ones. Not
+              financial advice.
+            </p>
+          </>
+        )}
+      </main>
+      <MobileNav page="analytics" />
+    </div>
+  );
+}
+
+function Stat({ label, value, sub, bad = false }: { label: string; value: string; sub?: string; bad?: boolean }) {
+  return (
+    <Panel className="p-4">
+      <div className="text-[11px] uppercase tracking-wide text-gray-400">{label}</div>
+      <div className={`mt-1 text-2xl font-bold tabular-nums ${bad ? "text-red-300" : ""}`}>{value}</div>
+      {sub && <div className="text-xs text-gray-500">{sub}</div>}
+    </Panel>
+  );
+}

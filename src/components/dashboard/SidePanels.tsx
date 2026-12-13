@@ -34,10 +34,10 @@ export function MarketOverview({ stats }: { stats: Stats | null }) {
 export function ScanningSources({ stats, radarOk }: { stats: Stats | null; radarOk: boolean }) {
   const s = stats?.sources;
   const rows = [
-    { name: "Pump.fun live feed", on: !!stats?.online.pumpfun, note: timeAgo(s?.pumpfun) },
+    { name: "Pump.fun live feed", on: !!stats?.online?.pumpfun, note: timeAgo(s?.pumpfun) },
     { name: "DEX Screener", on: radarOk, note: radarOk ? "responding" : "no response" },
-    { name: "Liquidity tracker", on: !!stats?.online.liquidity, note: timeAgo(s?.liquidity) },
-    { name: "X / Twitter", on: !!stats?.online.x, note: s?.x ? `checked ${timeAgo(s.x)}` : "no checks yet" },
+    { name: "Liquidity tracker", on: !!stats?.online?.liquidity, note: timeAgo(s?.liquidity) },
+    { name: "X / Twitter", on: !!stats?.online?.x, note: s?.x ? `checked ${timeAgo(s.x)}` : "no checks yet" },
     { name: "Telegram alerts", on: !!s?.telegram, note: s?.telegram ? `last ${timeAgo(s.telegram)}` : "no alerts yet" },
   ];
 

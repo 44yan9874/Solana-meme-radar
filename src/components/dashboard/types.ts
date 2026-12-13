@@ -62,6 +62,14 @@ export type Launch = {
   liquidity?: number;
   dexUrl?: string;
   socialScore?: number;
+  volume1h?: number;
+  volume24h?: number;
+  copies?: number;
+};
+
+export type LaunchSummary = {
+  checked: number;
+  hidden: { dead: number; quiet: number; copycats: number };
 };
 
 export type Stats = {

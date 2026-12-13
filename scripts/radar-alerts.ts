@@ -1,6 +1,7 @@
 import "dotenv/config";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { runRadar, type RadarToken } from "../src/lib/radar";
+import { trackResults } from "./track-results";
 
 // Runs the radar in the background (GitHub Actions, every ~5 minutes) and
 // sends a Telegram message for each coin that scores ALERT_SCORE or more.
@@ -131,7 +132,23 @@ async function main() {
     .lt("ran_at", new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString());
 
   console.log(`Scoring ${ALERT_SCORE}+: ${strong.length}`);
-  if (strong.length === 0) return;
+
+  const alertedNow = await sendAlerts(supabase, strong);
+
+  // Results tracker: record coins and check how earlier ones did.
+  try {
+    await trackResults(supabase, radar.tokens, alertedNow);
+  } catch (error) {
+    console.error("Results tracker failed:", error);
+  }
+}
+
+async function sendAlerts(
+  supabase: SupabaseClient,
+  strong: RadarToken[]
+): Promise<Set<string>> {
+  const alertedNow = new Set<string>();
+  if (strong.length === 0) return alertedNow;
 
   const addresses = strong.map((t) => String(t.address));
   const { data: already, error } = await supabase
@@ -155,8 +172,12 @@ async function main() {
       continue;
     }
     await sendTelegram(buildMessage(token));
+    alertedNow.add(String(token.address));
     console.log(`Alert sent: ${token.symbol} (${token.score})`);
   }
+  // Coins alerted in earlier runs count as alerted too.
+  for (const t of strong) if (sent.has(String(t.address))) alertedNow.add(String(t.address));
+  return alertedNow;
 }
 
 main().catch((error) => {
