@@ -121,3 +121,51 @@ export function StatusDot({ on }: { on: boolean }) {
     </span>
   );
 }
+
+// Tiny trend line for the stat cards.
+export function Sparkline({
+  values,
+  color = "#a855f7",
+  bars = false,
+}: {
+  values: number[] | undefined;
+  color?: string;
+  bars?: boolean;
+}) {
+  if (!values || values.length < 2) return null;
+  const w = 120;
+  const h = 36;
+  const max = Math.max(...values, 1);
+  const min = bars ? 0 : Math.min(...values);
+  const span = max - min || 1;
+  const x = (i: number) => (i / (values.length - 1)) * w;
+  const y = (v: number) => h - 2 - ((v - min) / span) * (h - 4);
+
+  if (bars) {
+    const bw = w / values.length;
+    return (
+      <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="h-8 w-full" aria-hidden="true">
+        {values.map((v, i) => (
+          <rect
+            key={i}
+            x={i * bw + bw * 0.15}
+            y={y(v)}
+            width={bw * 0.7}
+            height={h - y(v)}
+            rx={1}
+            fill={color}
+            opacity={0.35 + (0.65 * i) / values.length}
+          />
+        ))}
+      </svg>
+    );
+  }
+
+  const line = values.map((v, i) => `${x(i)},${y(v)}`).join(" ");
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="h-8 w-full" aria-hidden="true">
+      <polygon points={`0,${h} ${line} ${w},${h}`} fill={color} opacity={0.15} />
+      <polyline points={line} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" />
+    </svg>
+  );
+}

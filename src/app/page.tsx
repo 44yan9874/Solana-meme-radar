@@ -6,7 +6,7 @@ import { HIGH_SCORE, Opportunities, type Tab } from "@/components/dashboard/Oppo
 import { TokenDetail } from "@/components/dashboard/TokenDetail";
 import { MarketOverview, RecentAlerts, ScanningSources } from "@/components/dashboard/SidePanels";
 import { NewLaunches } from "@/components/dashboard/NewLaunches";
-import { Panel, StatusDot } from "@/components/dashboard/ui";
+import { Panel, Sparkline, StatusDot } from "@/components/dashboard/ui";
 import { formatCount } from "@/components/dashboard/format";
 import type { FilterSummary, Launch, Stats, Token } from "@/components/dashboard/types";
 
@@ -187,6 +187,7 @@ export default function Home() {
                 label="Coins scanned"
                 value={formatCount(filter?.checked)}
                 sub="this refresh"
+                spark={<Sparkline values={stats?.history?.checked} bars />}
               />
               <StatCard
                 label="Passed money filter"
@@ -196,6 +197,7 @@ export default function Home() {
                     ? `${Math.round((filter.passed / filter.checked) * 100)}% of scanned`
                     : ""
                 }
+                spark={<Sparkline values={stats?.history?.passed} />}
               />
               <StatCard
                 label="New launches today"
@@ -206,6 +208,7 @@ export default function Home() {
                     : ""
                 }
                 live={pumpfunLive}
+                spark={<Sparkline values={stats?.history?.launchesPerHour} color="#22c55e" />}
               />
               <StatCard
                 label={`High score (${HIGH_SCORE}+)`}
@@ -214,6 +217,7 @@ export default function Home() {
                   stats?.alerts24h != null ? `${stats.alerts24h} alerts in 24h` : ""
                 }
                 accent
+                spark={<Sparkline values={stats?.history?.high} bars />}
               />
             </div>
 
@@ -270,12 +274,14 @@ function StatCard({
   sub,
   live = false,
   accent = false,
+  spark,
 }: {
   label: string;
   value: string;
   sub?: string;
   live?: boolean;
   accent?: boolean;
+  spark?: React.ReactNode;
 }) {
   return (
     <Panel className={`p-4 ${accent ? "border-purple-400/30" : ""}`}>
@@ -291,6 +297,7 @@ function StatCard({
         {value}
       </div>
       {sub && <div className="mt-0.5 text-xs text-gray-500">{sub}</div>}
+      {spark && <div className="mt-2 hidden sm:block">{spark}</div>}
     </Panel>
   );
 }

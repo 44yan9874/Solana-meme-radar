@@ -1,8 +1,11 @@
 "use client";
 
+import { useState } from "react";
+
 import type { Stats, Token } from "./types";
 import { timeAgo } from "./format";
 import { Change, Panel, StatusDot } from "./ui";
+import { SolChart } from "./SolChart";
 
 export function MarketOverview({ stats }: { stats: Stats | null }) {
   return (
@@ -23,6 +26,7 @@ export function MarketOverview({ stats }: { stats: Stats | null }) {
           </div>
         </div>
       </div>
+      {stats?.sol?.pool && <SolChart pool={stats.sol.pool} />}
     </Panel>
   );
 }
@@ -55,6 +59,8 @@ export function ScanningSources({ stats, radarOk }: { stats: Stats | null; radar
   );
 }
 
+type AlertTab = "all" | "radar" | "today";
+
 export function RecentAlerts({
   stats,
   tokens,
@@ -64,18 +70,53 @@ export function RecentAlerts({
   tokens: Token[];
   onSelect: (token: Token) => void;
 }) {
-  const alerts = stats?.recentAlerts ?? [];
+  const [tab, setTab] = useState<AlertTab>("all");
+  const [showAll, setShowAll] = useState(false);
+  const all = stats?.recentAlerts ?? [];
+  const today = new Date().toDateString();
+
+  const filtered = all.filter((a) => {
+    if (tab === "radar") return tokens.some((t) => t.address === a.token_address);
+    if (tab === "today") return new Date(a.alerted_at).toDateString() === today;
+    return true;
+  });
+  const alerts = showAll ? filtered : filtered.slice(0, 5);
+
   return (
     <Panel className="p-4">
       <div className="flex items-center justify-between">
-        <h3 className="font-semibold">Recent Alerts</h3>
+        <h3 className="font-semibold">Alerts</h3>
         <span className="text-xs text-gray-500">
           {stats?.alerts24h != null ? `${stats.alerts24h} in 24h` : ""}
         </span>
       </div>
+
+      <div className="mt-3 flex gap-1.5">
+        {(
+          [
+            ["all", "All"],
+            ["radar", "On radar now"],
+            ["today", "Today"],
+          ] as [AlertTab, string][]
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setTab(id)}
+            className={`rounded-md px-2.5 py-1 text-xs ${
+              tab === id ? "bg-purple-600 text-white" : "bg-purple-500/10 text-gray-400 hover:text-white"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       {alerts.length === 0 ? (
         <p className="mt-3 text-sm text-gray-500">
-          No alerts yet. You&apos;ll get a Telegram message when a coin scores 65+.
+          {all.length === 0
+            ? "No alerts yet. You'll get a Telegram message when a coin scores 65+."
+            : "No alerts in this view."}
         </p>
       ) : (
         <ul className="mt-3 space-y-3">
@@ -85,26 +126,42 @@ export function RecentAlerts({
               <li key={a.token_address}>
                 <button
                   type="button"
-                  disabled={!live}
-                  onClick={() => live && onSelect(live)}
-                  className="flex w-full items-start gap-3 text-left disabled:cursor-default"
+                  onClick={() =>
+                    live
+                      ? onSelect(live)
+                      : window.open(`https://dexscreener.com/solana/${a.token_address}`, "_blank", "noopener")
+                  }
+                  className="flex w-full items-start gap-3 rounded-lg text-left hover:bg-purple-500/5"
                 >
                   <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-purple-600/20">
                     🚨
                   </span>
-                  <span className="min-w-0">
+                  <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium">High score token</span>
                     <span className="block truncate text-xs text-gray-400">
                       {a.symbol || "Coin"} — score {a.score ?? "?"}
-                      {live ? " · on radar now" : ""}
                     </span>
-                    <span className="block text-[11px] text-gray-600">{timeAgo(a.alerted_at)}</span>
+                    <span className="block text-[11px] text-gray-600">
+                      {timeAgo(a.alerted_at)}
+                      {live ? " · on radar now" : " · opens DEX Screener"}
+                    </span>
                   </span>
+                  <span className="mt-2 text-gray-600">›</span>
                 </button>
               </li>
             );
           })}
         </ul>
+      )}
+
+      {filtered.length > 5 && (
+        <button
+          type="button"
+          onClick={() => setShowAll(!showAll)}
+          className="mt-3 w-full rounded-lg border border-purple-500/20 py-1.5 text-xs text-purple-200 hover:bg-purple-500/10"
+        >
+          {showAll ? "Show fewer" : `Show all ${filtered.length}`}
+        </button>
       )}
     </Panel>
   );

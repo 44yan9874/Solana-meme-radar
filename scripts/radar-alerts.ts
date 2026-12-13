@@ -116,6 +116,20 @@ async function main() {
   );
 
   const strong = radar.tokens.filter((t) => t.score >= ALERT_SCORE);
+
+  // Save a summary of this run for the dashboard's mini charts.
+  const { error: runError } = await supabase.from("radar_runs").insert({
+    checked: radar.filter.checked,
+    passed: radar.filter.passed,
+    high_count: strong.length,
+    top_score: radar.tokens[0]?.score ?? null,
+  });
+  if (runError) console.error("Saving run summary failed:", runError.message);
+  await supabase
+    .from("radar_runs")
+    .delete()
+    .lt("ran_at", new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString());
+
   console.log(`Scoring ${ALERT_SCORE}+: ${strong.length}`);
   if (strong.length === 0) return;
 

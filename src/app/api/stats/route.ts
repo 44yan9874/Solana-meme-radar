@@ -11,6 +11,7 @@ const HOUR = 60 * 60 * 1000;
 
 type SolPair = {
   chainId?: string;
+  pairAddress?: string;
   baseToken?: { address?: string };
   priceUsd?: string;
   priceChange?: { h24?: number };
@@ -48,7 +49,11 @@ async function getSolPrice() {
       .filter((p) => p.chainId === "solana" && p.baseToken?.address === SOL_MINT && p.priceUsd)
       .sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0))[0];
     if (!best) return null;
-    return { priceUsd: Number(best.priceUsd), change24h: best.priceChange?.h24 ?? null };
+    return {
+      priceUsd: Number(best.priceUsd),
+      change24h: best.priceChange?.h24 ?? null,
+      pool: best.pairAddress ?? null,
+    };
   } catch {
     return null;
   }
@@ -62,6 +67,27 @@ export async function GET() {
   if (!supabase) {
     return NextResponse.json({ error: "Supabase not configured" }, { status: 500 });
   }
+
+  // New launches per hour for the last 12 hours (oldest first).
+  const hourlyLaunches = Promise.all(
+    Array.from({ length: 12 }, (_, i) => {
+      const from = new Date(Date.now() - (12 - i) * HOUR).toISOString();
+      const to = new Date(Date.now() - (11 - i) * HOUR).toISOString();
+      return supabase!
+        .from("launches")
+        .select("*", { count: "exact", head: true })
+        .gte("created_at", from)
+        .lt("created_at", to)
+        .then(({ count }) => count ?? 0);
+    })
+  );
+
+  // Recent background radar runs (newest first from the database).
+  const runs = supabase
+    .from("radar_runs")
+    .select("ran_at, checked, passed, high_count")
+    .order("ran_at", { ascending: false })
+    .limit(36);
 
   const [
     launchesLastHour,
@@ -82,12 +108,14 @@ export async function GET() {
       .from("radar_alerts")
       .select("token_address, symbol, score, alerted_at")
       .order("alerted_at", { ascending: false })
-      .limit(6),
+      .limit(30),
     latestTime("launches", "created_at"),
     latestTime("liquidity_snapshots", "recorded_at"),
     latestTime("social_snapshots", "recorded_at", ["tier", "null"]),
     getSolPrice(),
   ]);
+  const [launchesPerHour, runsResult] = await Promise.all([hourlyLaunches, runs]);
+  const runList = [...(runsResult.data ?? [])].reverse();
 
   return NextResponse.json({
     launchesLastHour,
@@ -100,6 +128,12 @@ export async function GET() {
       liquidity: lastLiquidity,
       x: lastXCheck,
       telegram: alertsResult.data?.[0]?.alerted_at ?? null,
+    },
+    history: {
+      launchesPerHour,
+      checked: runList.map((r) => r.checked),
+      passed: runList.map((r) => r.passed),
+      high: runList.map((r) => r.high_count),
     },
     online: {
       pumpfun: isRecent(lastLaunch, 15),

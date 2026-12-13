@@ -197,6 +197,8 @@ export async function runRadar(): Promise<RadarResult> {
           address: main.baseToken?.address || address,
           priceUsd: main.priceUsd || "0",
           imageUrl: main.info?.imageUrl ?? null,
+          pairAddress: main.pairAddress ?? null,
+          dexId: (main as { dexId?: string }).dexId ?? null,
           marketCap,
           liquidity,
           volume1h: main.volume?.h1 || 0,

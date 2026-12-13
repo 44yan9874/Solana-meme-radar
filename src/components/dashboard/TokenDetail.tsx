@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import LiquidityChart from "@/components/LiquidityChart";
+import { CandleChart } from "./CandleChart";
+import { RecentTrades } from "./RecentTrades";
 import type { Token } from "./types";
 import { riskOf } from "./types";
 import { formatAge, formatCount, formatPrice, formatUsd, shortAddress } from "./format";
@@ -101,21 +103,26 @@ export function TokenDetail({
           </div>
         </div>
 
-        <div className="mt-5 grid gap-4 lg:grid-cols-[1fr_1.2fr_1fr]">
+        <div className="mt-5 grid gap-4 lg:grid-cols-[190px_minmax(0,1fr)_280px]">
           {/* Market numbers */}
-          <Panel className="grid grid-cols-2 gap-x-4 gap-y-3 p-4 lg:grid-cols-1">
+          <Panel className="grid grid-cols-2 gap-x-4 gap-y-3 p-4 sm:grid-cols-3 lg:grid-cols-1">
             <Stat label="Price" value={formatPrice(token.priceUsd)}>
               <Change value={token.change1h} className="text-sm" /> <span className="text-xs text-gray-500">1h</span>
             </Stat>
             <Stat label="Market cap" value={formatUsd(token.marketCap)} />
-            <Stat label="Liquidity" value={formatUsd(token.liquidity)}>
-              {token.liquidityDropPercent !== null && token.liquidityDropPercent > 0 && (
-                <span className="text-xs text-red-300">−{Math.round(token.liquidityDropPercent)}% in 1h</span>
-              )}
-            </Stat>
+            <Stat label="Liquidity" value={formatUsd(token.liquidity)} />
             <Stat label="1h volume" value={formatUsd(token.volume1h)} />
             <Stat label="24h volume" value={formatUsd(token.volume24h)} />
             <Stat label="Age" value={formatAge(token.ageMinutes)} />
+          </Panel>
+
+          {/* Price chart */}
+          <Panel className="min-w-0 p-4">
+            {token.pairAddress ? (
+              <CandleChart pool={token.pairAddress} defaultFrame={token.ageMinutes < 180 ? "1m" : "5m"} />
+            ) : (
+              <p className="py-20 text-center text-sm text-gray-500">No trading pool found for a chart.</p>
+            )}
           </Panel>
 
           {/* Score */}
@@ -124,23 +131,23 @@ export function TokenDetail({
               <h3 className="font-semibold">Token Score</h3>
               <RiskBadge risk={riskOf(token)} />
             </div>
-            <div className="mt-3 flex flex-col items-center gap-4 sm:flex-row lg:flex-col xl:flex-row">
+            <div className="mt-2 flex justify-center">
               <ScoreRing score={token.score} />
-              {b && (
-                <div className="w-full flex-1 space-y-2.5">
-                  <Bar label="Money flow" value={b.moneyFlow} max={35} />
-                  <Bar label="Momentum" value={b.momentum} max={20} />
-                  <Bar label="Safety" value={b.safety} max={25} />
-                  <Bar label="Social" value={b.social} max={20} />
-                  {b.penalty > 0 && (
-                    <div className="flex justify-between text-xs text-red-300">
-                      <span>Penalties</span>
-                      <span>−{b.penalty}</span>
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
+            {b && (
+              <div className="mt-3 space-y-2.5">
+                <Bar label="Money flow" value={b.moneyFlow} max={35} />
+                <Bar label="Momentum" value={b.momentum} max={20} />
+                <Bar label="Safety" value={b.safety} max={25} />
+                <Bar label="Social" value={b.social} max={20} />
+                {b.penalty > 0 && (
+                  <div className="flex justify-between text-xs text-red-300">
+                    <span>Penalties</span>
+                    <span>−{b.penalty}</span>
+                  </div>
+                )}
+              </div>
+            )}
             {token.flags && token.flags.length > 0 && (
               <ul className="mt-4 space-y-1.5 border-t border-purple-500/10 pt-3">
                 {token.flags.map((f) => (
@@ -154,11 +161,54 @@ export function TokenDetail({
               </ul>
             )}
           </Panel>
+        </div>
 
-          {/* Holders & safety */}
+        <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]">
+          {/* Social */}
           <Panel className="p-4">
-            <h3 className="font-semibold">Holders &amp; Safety</h3>
-            <div className="mt-3 space-y-3 text-sm">
+            <h3 className="mb-3 font-semibold">Social Intelligence</h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-1 2xl:grid-cols-3">
+              <SocialCard
+                title="X / Twitter"
+                href={token.twitter}
+                lines={
+                  token.twitter
+                    ? [
+                        `${formatCount(token.twitterFollowers ?? null)} followers`,
+                        token.mentions24h !== null && token.mentions24h !== undefined
+                          ? `${token.mentions24h >= 20 ? "20+" : token.mentions24h} mentions (24h)`
+                          : "Mentions: top coins only",
+                        accountAgeDays !== null ? `Account ${accountAgeDays} days old` : "",
+                      ]
+                    : ["No X account linked"]
+                }
+                warn={accountAgeDays !== null && accountAgeDays > 180}
+              />
+              <SocialCard
+                title="Telegram"
+                href={token.telegram}
+                lines={
+                  token.telegram
+                    ? [
+                        token.telegramMembers !== null
+                          ? `${formatCount(token.telegramMembers)} members`
+                          : "Members not available",
+                      ]
+                    : ["No Telegram linked"]
+                }
+              />
+              <SocialCard
+                title="Website"
+                href={token.website}
+                lines={[token.website ? hostOf(token.website) : "No website linked"]}
+              />
+            </div>
+          </Panel>
+
+          {/* Liquidity & risk */}
+          <Panel className="p-4">
+            <h3 className="mb-3 font-semibold">Liquidity &amp; Risk</h3>
+            <div className="space-y-2.5 text-sm">
               <Row
                 label="Top 10 wallets hold"
                 value={
@@ -189,7 +239,7 @@ export function TokenDetail({
                 bad={(token.liquidityDropPercent ?? 0) >= 15}
               />
               <Row
-                label="Buys vs sells (24h)"
+                label="Buys / sells (24h)"
                 value={
                   token.buys24h !== undefined && token.sells24h !== undefined
                     ? `${formatCount(token.buys24h)} / ${formatCount(token.sells24h)}`
@@ -197,51 +247,20 @@ export function TokenDetail({
                 }
               />
             </div>
+            <div className="mt-4">
+              <LiquidityChart address={token.address} compact />
+            </div>
           </Panel>
-        </div>
 
-        {/* Social */}
-        <h3 className="mt-6 mb-3 font-semibold">Social Intelligence</h3>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <SocialCard
-            title="X / Twitter"
-            href={token.twitter}
-            lines={
-              token.twitter
-                ? [
-                    `${formatCount(token.twitterFollowers ?? null)} followers`,
-                    token.mentions24h !== null && token.mentions24h !== undefined
-                      ? `${token.mentions24h >= 20 ? "20+" : token.mentions24h} mentions (24h)`
-                      : "Mentions: top coins only",
-                    accountAgeDays !== null ? `Account ${accountAgeDays} days old` : "",
-                  ]
-                : ["No X account linked"]
-            }
-            warn={accountAgeDays !== null && accountAgeDays > 180}
-          />
-          <SocialCard
-            title="Telegram"
-            href={token.telegram}
-            lines={
-              token.telegram
-                ? [
-                    token.telegramMembers !== null
-                      ? `${formatCount(token.telegramMembers)} members`
-                      : "Members not available",
-                  ]
-                : ["No Telegram linked"]
-            }
-          />
-          <SocialCard
-            title="Website"
-            href={token.website}
-            lines={[token.website ? hostOf(token.website) : "No website linked"]}
-          />
-        </div>
-
-        {/* Liquidity chart */}
-        <div className="mt-6">
-          <LiquidityChart address={token.address} />
+          {/* Trades */}
+          <Panel className="p-4">
+            <h3 className="mb-3 font-semibold">Recent Trades</h3>
+            {token.pairAddress ? (
+              <RecentTrades pool={token.pairAddress} />
+            ) : (
+              <p className="py-6 text-center text-sm text-gray-500">No trading pool found.</p>
+            )}
+          </Panel>
         </div>
 
         <p className="mt-4 text-center text-xs text-gray-600">

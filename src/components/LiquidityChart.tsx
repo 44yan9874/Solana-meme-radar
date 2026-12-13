@@ -11,7 +11,13 @@ type LiquidityPoint = {
   timestamp: string;
 };
 
-export default function LiquidityChart({ address }: { address: string }) {
+export default function LiquidityChart({
+  address,
+  compact = false,
+}: {
+  address: string;
+  compact?: boolean;
+}) {
   const [hours, setHours] = useState(24);
   const [history, setHistory] = useState<LiquidityPoint[]>([]);
   const [loading, setLoading] = useState(true);
@@ -60,15 +66,21 @@ export default function LiquidityChart({ address }: { address: string }) {
   }));
 
   return (
-    <div className="rounded-2xl border border-purple-500/15 bg-[#0c0a18]/90 p-4 sm:p-5">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <h3 className="font-semibold text-purple-300">Liquidity History</h3>
+    <div
+      className={
+        compact ? "" : "rounded-2xl border border-purple-500/15 bg-[#0c0a18]/90 p-4 sm:p-5"
+      }
+    >
+      <div className={`${compact ? "mb-2" : "mb-5"} flex flex-wrap items-center justify-between gap-3`}>
+        <h3 className={compact ? "text-xs text-gray-400" : "font-semibold text-purple-300"}>
+          Liquidity history
+        </h3>
         <div className="flex gap-2">
           {[1, 6, 24].map((range) => (
             <button
               key={range}
               onClick={() => setHours(range)}
-              className={`rounded px-3 py-1 text-sm ${
+              className={`rounded ${compact ? "px-2 py-0.5 text-xs" : "px-3 py-1 text-sm"} ${
                 hours === range
                   ? "bg-purple-600 text-white"
                   : "bg-purple-500/10 text-gray-300"
@@ -81,23 +93,28 @@ export default function LiquidityChart({ address }: { address: string }) {
       </div>
 
       {loading ? (
-        <p className="text-gray-400">Loading liquidity history...</p>
+        <p className="text-sm text-gray-500">Loading liquidity history...</p>
       ) : error ? (
         <p className="text-red-400">{error}</p>
       ) : chartData.length < 2 ? (
-        <p className="text-gray-400">
-          Not enough historical snapshots to display a chart yet.
+        <p className="text-sm text-gray-500">
+          Not enough history yet — it builds up every 5 minutes.
         </p>
       ) : (
-        <div className="h-64 w-full">
+        <div className={`${compact ? "h-36" : "h-64"} w-full`}>
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={chartData}>
               <CartesianGrid stroke="rgba(168,85,247,0.12)" strokeDasharray="3 3" />
-              <XAxis dataKey="time" stroke="#9CA3AF" />
+              <XAxis dataKey="time" stroke="#6b7280" fontSize={compact ? 10 : 12} />
               <YAxis
-                stroke="#9CA3AF"
-                width={75}
-                tickFormatter={(value) => `$${Number(value).toLocaleString()}`}
+                stroke="#6b7280"
+                fontSize={compact ? 10 : 12}
+                width={compact ? 52 : 75}
+                tickFormatter={(value) =>
+                  compact
+                    ? `$${Number(value) >= 1000 ? `${Math.round(Number(value) / 1000)}K` : Math.round(Number(value))}`
+                    : `$${Number(value).toLocaleString()}`
+                }
               />
               <Tooltip
                 formatter={(value) => [

@@ -13,6 +13,8 @@ export type Token = {
   symbol: string;
   address: string;
   imageUrl?: string | null;
+  pairAddress?: string | null;
+  dexId?: string | null;
   priceUsd: string;
   marketCap: number;
   liquidity: number;
@@ -79,9 +81,15 @@ export type Stats = {
     x: string | null;
     telegram: string | null;
   };
+  history?: {
+    launchesPerHour: number[];
+    checked: number[];
+    passed: number[];
+    high: number[];
+  };
   // Worked out on the server: did each source produce data recently?
   online: { pumpfun: boolean; liquidity: boolean; x: boolean };
-  sol: { priceUsd: number; change24h: number | null } | null;
+  sol: { priceUsd: number; change24h: number | null; pool: string | null } | null;
 };
 
 export type Risk = "Low" | "Medium" | "High";
