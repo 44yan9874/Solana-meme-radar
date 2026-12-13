@@ -1,18 +1,16 @@
 import "dotenv/config";
+import { createClient } from "@supabase/supabase-js";
+import { analyseLaunchUncached } from "../src/lib/launchAnalysis";
+const sb = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 (async () => {
-  const key = process.env.HELIUS_API_KEY;
-  const mint = "647AbjEoCWNpC7cQemhfAFC2hUaXcZBZ9WX61WSJpump";
-  const rpc = async (method: string, params: unknown[]) => {
-    const r = await fetch(`https://mainnet.helius-rpc.com/?api-key=${key}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-    const t = await r.text(); return { status: r.status, body: t.slice(0, 300) };
-  };
-  console.log("DBG sigs", JSON.stringify(await rpc("getSignaturesForAddress", [mint, { limit: 3 }])));
-  console.log("DBG supply", JSON.stringify(await rpc("getTokenSupply", [mint])));
-  const sigsR = await fetch(`https://mainnet.helius-rpc.com/?api-key=${key}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSignaturesForAddress", params: [mint, { limit: 2 }] }) }).then((r) => r.json());
-  const sigs = (sigsR.result ?? []).map((s: any) => s.signature);
-  for (const url of [`https://mainnet.helius-rpc.com/v1/parsed-events/transactions?api-key=${key}`]) {
-    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ transactions: sigs }) });
-    const t = await r.text();
-    console.log("DBG parse", r.status, t.slice(0, 2500));
+  const { data } = await sb.from("radar_results").select("token_address,symbol,change_1h,peak_pct,rugged").not("checked_1h_at", "is", null).limit(20);
+  const { data: e } = await sb.from("early_alerts").select("token_address,symbol");
+  const coins = [...(data ?? []), ...(e ?? []).map((x) => ({ ...x, change_1h: null, peak_pct: null, rugged: null }))];
+  for (const c of coins) {
+    const t0 = Date.now();
+    try {
+      const a = await analyseLaunchUncached(c.token_address);
+      console.log("LA", c.symbol, "1h", c.change_1h, "peak", c.peak_pct, c.rugged ? "RUGGED" : "", "|", a?.complete ? `bundle ${a.bundlePct}% (${a.bundleWallets}w) snipers ${a.sniperPct}% (${a.sniperWallets}w) creator ${a.creatorPct}% early ${a.earlyBuyers.length}` : "incomplete", `${Date.now() - t0}ms`);
+    } catch (err) { console.log("LA", c.symbol, "ERROR", String(err)); }
   }
 })();

@@ -10,7 +10,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 // answer saved in the Supabase "coin_checks" table.
 //
 // Uses Helius: getSignaturesForAddress (paging back to the first trade)
-// and the Parse Transactions API (up to 100 trades per call).
+// and the Parsed Events API (/v1/parsed-events/transactions), which
+// replaced the retired /v0/transactions endpoint.
 
 export type LaunchAnalysis = {
   complete: boolean; // false if we couldn't reach the coin's first trade
@@ -76,16 +77,54 @@ async function oldestSignatures(apiKey: string, mint: string) {
   return null; // too busy to reach the start
 }
 
+type ParsedEvent = {
+  signature: string;
+  parserStatus?: string;
+  parsed?: {
+    slot: number;
+    feePayer?: string;
+    transactionStatus?: string;
+    error?: unknown;
+    tokenTransfers?: {
+      fromUserAccount?: string;
+      toUserAccount?: string;
+      rawTokenAmount?: number | string;
+      decimals?: number;
+      mint?: string;
+    }[];
+  };
+};
+
 async function parse(apiKey: string, signatures: string[]): Promise<Parsed[]> {
-  const response = await fetch(`https://mainnet.helius-rpc.com/v0/transactions/?api-key=${apiKey}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ transactions: signatures.slice(0, 100) }),
-    cache: "no-store",
-  });
-  if (!response.ok) return [];
-  const data = (await response.json()) as Parsed[];
-  return Array.isArray(data) ? data : [];
+  const response = await fetch(
+    `https://mainnet.helius-rpc.com/v1/parsed-events/transactions?api-key=${apiKey}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transactions: signatures.slice(0, 100) }),
+      cache: "no-store",
+    }
+  );
+  if (!response.ok) {
+    console.error("Helius parse failed:", response.status);
+    return [];
+  }
+  const data = (await response.json()) as ParsedEvent[];
+  if (!Array.isArray(data)) return [];
+  return data
+    .filter((e) => e.parsed)
+    .map((e) => ({
+      signature: e.signature,
+      slot: e.parsed!.slot,
+      feePayer: e.parsed!.feePayer,
+      transactionError: e.parsed!.error || (e.parsed!.transactionStatus && e.parsed!.transactionStatus !== "OK"),
+      tokenTransfers: (e.parsed!.tokenTransfers ?? []).map((t) => ({
+        fromUserAccount: t.fromUserAccount,
+        toUserAccount: t.toUserAccount,
+        mint: t.mint,
+        tokenAmount: Number(t.rawTokenAmount ?? 0) / 10 ** (t.decimals ?? 0),
+      })),
+    }));
 }
 
 async function totalSupply(apiKey: string, mint: string) {
