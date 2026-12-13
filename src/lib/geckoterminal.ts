@@ -112,3 +112,39 @@ export async function getTrades(pool: string, limit = 20): Promise<Trade[]> {
 export function isSolanaAddress(value: string | null | undefined): value is string {
   return !!value && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value);
 }
+
+export type TradeStats = {
+  trades: number; // trades looked at (up to the latest 300)
+  wallets: number; // different wallets among them
+  buyers: number; // different wallets that bought
+  minutes: number; // how many minutes those trades cover
+};
+
+// Real buyers vs bots: how many different wallets are behind the latest
+// trades. 300 trades from 20 wallets is fake activity.
+export async function getTradeStats(pool: string): Promise<TradeStats | null> {
+  const data = await cachedGet<{ data?: RawTrade[] }>(`/pools/${pool}/trades`, 60_000);
+  const list = (data?.data ?? []).map((t) => t.attributes ?? {});
+  if (list.length < 20) return null;
+  const wallets = new Set<string>();
+  const buyers = new Set<string>();
+  let oldest = Infinity;
+  let newest = 0;
+  for (const t of list) {
+    if (t.tx_from_address) {
+      wallets.add(t.tx_from_address);
+      if (t.kind === "buy") buyers.add(t.tx_from_address);
+    }
+    const at = Date.parse(t.block_timestamp ?? "");
+    if (Number.isFinite(at)) {
+      oldest = Math.min(oldest, at);
+      newest = Math.max(newest, at);
+    }
+  }
+  return {
+    trades: list.length,
+    wallets: wallets.size,
+    buyers: buyers.size,
+    minutes: Number.isFinite(oldest) ? Math.max(1, Math.round((newest - oldest) / 60_000)) : 0,
+  };
+}

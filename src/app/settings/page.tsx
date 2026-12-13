@@ -122,6 +122,9 @@ export default function SettingsPage() {
               <Rule label="No socials at all" value="capped at 45" />
               <Rule label="Old X account" value="−15" />
               <Rule label="Pool dropping" value="−5 to −30" />
+              <Rule label="Insiders bought 40%+ at launch" value="−20" />
+              <Rule label="Creator bought 20%+ at launch" value="−15" />
+              <Rule label="Bot-like trading (8+ trades/wallet)" value="−10" />
               <Rule label="Shown on the radar" value="60 and above" />
             </Rules>
             <Rules title="Alerts & costs">
@@ -131,6 +134,8 @@ export default function SettingsPage() {
               <Rule label="X checks budget" value={`$${DAILY_X_BUDGET_USD} / day`} />
               <Rule label="X profile re-check" value="every 30 min" />
               <Rule label="X mentions (top 5 coins)" value="every 2 h" />
+              <Rule label="🟡 Early alert at early score" value="60+" />
+              <Rule label="🟡 Early: blocked if insiders hold" value="40%+ (creator 20%+)" />
             </Rules>
           </div>
         </Panel>

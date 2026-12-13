@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isOffensiveName } from "../src/lib/nameFilter";
+import { analyseLaunch, type LaunchAnalysis } from "../src/lib/launchAnalysis";
 import { esc, money, sendTelegram, telegramConfigured } from "./telegram";
 
 // 🟡 EARLY alerts: Pump.fun coins in their first 30 minutes that show real
@@ -26,6 +27,10 @@ export const EARLY = {
   // a creator with this many launches in the window is a serial launcher
   maxLaunchesPerCreator: 3,
   alertScore: Number(process.env.EARLY_ALERT_SCORE || 60),
+  // Insiders (creator + wallets buying in the launch block) holding this
+  // much of the supply, or the creator alone holding this much: no alert.
+  maxInsiderPct: 40,
+  maxCreatorPct: 20,
   maxAlertsPerScan: 3,
 };
 
@@ -71,7 +76,7 @@ export class EarlyScanner {
   } | null = null;
   private alerted = new Set<string>();
   private socialsCache = new Map<string, Socials>();
-  stats = { scans: 0, candidates: 0, passedGates: 0, alerts: 0 };
+  stats = { scans: 0, candidates: 0, passedGates: 0, blockedInsiders: 0, alerts: 0 };
 
   // dryRun: log what would be alerted, save and send nothing.
   constructor(
@@ -160,15 +165,29 @@ export class EarlyScanner {
       score: number;
       ageMin: number;
       copies: number;
+      launch: LaunchAnalysis | null;
     }[] = [];
     for (const { row, pair } of passed) {
       const socials = await this.socialsFor(row, pair);
       // No X, Telegram or website at all: the rugs we checked all looked like this.
       if (!socials.twitter && !socials.telegram && !socials.website) continue;
       const ageMin = Math.floor((now - new Date(row.created_at).getTime()) / MIN);
+      // Who bought at the very start? (Helius; cached per coin.)
+      const launch = await analyseLaunch(this.supabase, row.mint);
+      if (launch?.complete) {
+        const creator = launch.creatorPct ?? 0;
+        const insiders = (launch.bundlePct ?? 0) + creator;
+        if (insiders >= EARLY.maxInsiderPct || creator >= EARLY.maxCreatorPct) {
+          this.stats.blockedInsiders++;
+          if (this.dryRun) {
+            console.log(`[dry] blocked ${pair.baseToken?.symbol}: insiders ${insiders}% (creator ${creator}%)`);
+          }
+          continue;
+        }
+      }
       const copies = ctx.copies.get(row.mint) ?? 0;
       const score = earlyScore(pair, socials, ageMin, row) - (copies ? EARLY.copycatPenalty : 0);
-      scored.push({ row, pair, socials, ageMin, copies, score: Math.max(0, score) });
+      scored.push({ row, pair, socials, ageMin, copies, launch, score: Math.max(0, score) });
     }
 
     const toAlert = scored
@@ -287,6 +306,7 @@ function earlyMessage(s: {
   score: number;
   ageMin: number;
   copies: number;
+  launch: LaunchAnalysis | null;
 }) {
   const { row, pair, socials } = s;
   const name = pair.baseToken?.name ?? row.name ?? "New coin";
@@ -314,6 +334,10 @@ function earlyMessage(s: {
     `🔥 Last 5 min: ${pair.txns?.m5?.buys ?? 0} buys / ${pair.txns?.m5?.sells ?? 0} sells · ${money(pair.volume?.m5)} traded` +
       (typeof change5m === "number" ? ` · ${change5m > 0 ? "+" : ""}${change5m}%` : ""),
     dev > 0 ? `👤 Creator bought ${dev.toFixed(2)} SOL at launch` : `👤 Creator didn't buy at launch`,
+    s.launch?.complete
+      ? `🧺 Bought at launch: insiders ${((s.launch.bundlePct ?? 0) + (s.launch.creatorPct ?? 0)).toFixed(1)}%` +
+        ` (creator ${(s.launch.creatorPct ?? 0).toFixed(1)}%)`
+      : `🧺 Launch buyers: not checked`,
     ...(s.copies
       ? [`⚠ ${s.copies} other coin${s.copies === 1 ? "" : "s"} launched with this name — check the address`]
       : []),

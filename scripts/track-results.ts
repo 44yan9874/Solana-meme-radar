@@ -22,6 +22,9 @@ type ResultRow = {
   checked_1h_at: string | null;
   checked_6h_at: string | null;
   checked_24h_at: string | null;
+  hit_2x_at?: string | null;
+  hit_3x_at?: string | null;
+  hit_5x_at?: string | null;
 };
 
 const HOUR = 60 * 60 * 1000;
@@ -31,7 +34,7 @@ const CHECKPOINTS = [
   { hours: 24, column: "24h", path: "hour", aggregate: 1, limit: 30 },
 ] as const;
 // GeckoTerminal allows ~30 calls a minute; stay well under it.
-const MAX_CHECKS_PER_RUN = 8;
+const MAX_CHECKS_PER_RUN = 6;
 const GT_GAP_MS = 2_200;
 // Pool shrank to under this share of its starting size = treated as rugged.
 const RUG_LIQUIDITY_SHARE = 0.2;
@@ -42,6 +45,50 @@ const num = (v: unknown) => {
   return Number.isFinite(n) ? n : null;
 };
 const pct = (now: number, base: number) => Number((((now - base) / base) * 100).toFixed(2));
+
+// Everything we knew about a coin when it was first spotted, so we can
+// later compare the coins that 3x'd with the ones that didn't.
+const FEATURE_KEYS = [
+  "score",
+  "ageMinutes",
+  "marketCap",
+  "liquidity",
+  "volume1h",
+  "volume24h",
+  "change1h",
+  "change24h",
+  "buys1h",
+  "sells1h",
+  "buys5m",
+  "sells5m",
+  "buys24h",
+  "sells24h",
+  "top10HolderPercent",
+  "liquidityDropPercent",
+  "bundlePct",
+  "creatorPct",
+  "tradesSampled",
+  "tradeWallets",
+  "tradeBuyers",
+  "tradeMinutes",
+  "socialScore",
+  "twitterFollowers",
+  "mentions24h",
+  "telegramMembers",
+  "twitterAccountAgeDays",
+  "scoreBreakdown",
+  "flags",
+  "dexId",
+];
+
+function snapshot(c: RadarCoin) {
+  const out: Record<string, unknown> = {};
+  for (const key of FEATURE_KEYS) if (c[key] !== undefined) out[key] = c[key];
+  out.hasX = !!c.twitter;
+  out.hasTelegram = !!c.telegram;
+  out.hasWebsite = !!c.website;
+  return out;
+}
 
 export async function trackResults(
   supabase: SupabaseClient,
@@ -81,11 +128,25 @@ async function recordSightings(supabase: SupabaseClient, coins: RadarCoin[], ale
       price_at_first: num(c.priceUsd),
       market_cap_at_first: num(c.marketCap),
       liquidity_at_first: num(c.liquidity),
+      features: snapshot(c),
     }));
   if (fresh.length) {
-    const { error: insertError } = await supabase
+    let { error: insertError } = await supabase
       .from("radar_results")
       .upsert(fresh, { onConflict: "token_address", ignoreDuplicates: true });
+    if (insertError?.message.includes("features")) {
+      // Table not upgraded yet: save without the snapshot.
+      ({ error: insertError } = await supabase
+        .from("radar_results")
+        .upsert(
+          fresh.map((row) => {
+            const copy: Record<string, unknown> = { ...row };
+            delete copy.features;
+            return copy;
+          }),
+          { onConflict: "token_address", ignoreDuplicates: true }
+        ));
+    }
     if (insertError) console.error("Results insert failed:", insertError.message);
     else console.log(`Results: started tracking ${fresh.length} coin(s)`);
   }
@@ -110,14 +171,22 @@ async function recordSightings(supabase: SupabaseClient, coins: RadarCoin[], ale
 
 async function runCheckpoints(supabase: SupabaseClient, table: "radar_results" | "early_alerts") {
   const since = new Date(Date.now() - 26 * HOUR).toISOString();
-  const { data, error } = await supabase
-    .from(table)
-    .select(
-      "token_address, pair_address, first_seen_at, price_at_first, liquidity_at_first, peak_pct, low_pct, checked_1h_at, checked_6h_at, checked_24h_at"
-    )
-    .gte("first_seen_at", since)
-    .order("first_seen_at", { ascending: true })
-    .limit(500);
+  const baseColumns =
+    "token_address, pair_address, first_seen_at, price_at_first, liquidity_at_first, peak_pct, low_pct, checked_1h_at, checked_6h_at, checked_24h_at";
+  const query = (columns: string) =>
+    supabase
+      .from(table)
+      .select(columns)
+      .gte("first_seen_at", since)
+      .order("first_seen_at", { ascending: true })
+      .limit(500);
+  let hasHitColumns = true;
+  let { data, error } = await query(`${baseColumns}, hit_2x_at, hit_3x_at, hit_5x_at`);
+  if (error?.message.includes("hit_")) {
+    // Table not upgraded yet: track without the 2x/3x/5x times.
+    hasHitColumns = false;
+    ({ data, error } = await query(baseColumns));
+  }
   if (error) {
     console.error(`Results read failed (${table}):`, error.message);
     return;
@@ -125,7 +194,7 @@ async function runCheckpoints(supabase: SupabaseClient, table: "radar_results" |
 
   // Which rows have a checkpoint due? Handle the latest due one per row.
   const due: { row: ResultRow; cp: (typeof CHECKPOINTS)[number]; also: string[] }[] = [];
-  for (const row of (data ?? []) as ResultRow[]) {
+  for (const row of (data ?? []) as unknown as ResultRow[]) {
     const age = Date.now() - new Date(row.first_seen_at).getTime();
     const pending = CHECKPOINTS.filter(
       (cp) => age >= cp.hours * HOUR && !row[`checked_${cp.column}_at` as keyof ResultRow]
@@ -167,6 +236,18 @@ async function runCheckpoints(supabase: SupabaseClient, table: "radar_results" |
         priceAt = inWindow[inWindow.length - 1].c;
         peak = Math.max(...inWindow.map((c) => c.h));
         low = Math.min(...inWindow.map((c) => c.l));
+        // When did it first reach 2x, 3x and 5x the price we spotted it at?
+        if (hasHitColumns) {
+          for (const [times, column] of [
+            [2, "hit_2x_at"],
+            [3, "hit_3x_at"],
+            [5, "hit_5x_at"],
+          ] as const) {
+            if (row[column]) continue;
+            const hit = inWindow.find((c) => c.h >= base * times);
+            if (hit) update[column] = new Date(hit.t * 1000).toISOString();
+          }
+        }
       }
     }
 
@@ -211,6 +292,7 @@ async function runCheckpoints(supabase: SupabaseClient, table: "radar_results" |
       .update(update)
       .eq("token_address", row.token_address);
     if (updateError) console.error("Results update failed:", updateError.message);
+    else if (update.hit_3x_at) await rememberSmartWallets(supabase, row.token_address);
   }
   console.log(`Results (${table}): checked ${batch.length} coin(s), ${due.length - batch.length} still waiting`);
 }
@@ -258,4 +340,34 @@ async function currentMarket(mints: string[]) {
     // Leave unknown.
   }
   return out;
+}
+
+// A coin went 3x: its early buyers (not the creator, not launch-block
+// bundles) go on the smart-money list. A wallet that keeps showing up
+// early in winners is worth following.
+async function rememberSmartWallets(supabase: SupabaseClient, mint: string) {
+  const { data } = await supabase.from("coin_checks").select("launch").eq("mint", mint).maybeSingle();
+  const early = ((data?.launch as { earlyBuyers?: string[] } | null)?.earlyBuyers ?? []).slice(0, 30);
+  if (!early.length) return;
+
+  const { data: known } = await supabase
+    .from("smart_wallets")
+    .select("wallet, wins, coins")
+    .in("wallet", early);
+  const byWallet = new Map((known ?? []).map((w) => [w.wallet as string, w]));
+  const now = new Date().toISOString();
+  const rows = early.map((wallet) => {
+    const prev = byWallet.get(wallet);
+    const coins = [...new Set([...(((prev?.coins as string[]) ?? [])), mint])];
+    return {
+      wallet,
+      wins: coins.length,
+      coins,
+      last_win_at: now,
+      ...(prev ? {} : { first_win_at: now }),
+    };
+  });
+  const { error } = await supabase.from("smart_wallets").upsert(rows, { onConflict: "wallet" });
+  if (error) console.error("Smart wallets save failed:", error.message);
+  else console.log(`Smart money: saved ${rows.length} early buyer(s) of a 3x coin`);
 }

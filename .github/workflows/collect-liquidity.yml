@@ -81,6 +81,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           EARLY_ALERT_SCORE: '60'
+          HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
 
   radar-alerts:
     runs-on: ubuntu-latest

@@ -289,7 +289,8 @@ async function main() {
   if (early) {
     console.log(
       `Early scans: ${early.stats.scans}, coins looked at: ${early.stats.candidates}, ` +
-        `passed gates: ${early.stats.passedGates}, early alerts: ${early.stats.alerts}`
+        `passed gates: ${early.stats.passedGates}, blocked for insiders: ${early.stats.blockedInsiders}, ` +
+        `early alerts: ${early.stats.alerts}`
     );
   }
 
