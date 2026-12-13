@@ -1,0 +1,27 @@
+name: Test radar (temporary)
+on:
+  push:
+    branches: [claude-test-score]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Call the radar API
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          npx next start -p 3000 > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -s localhost:3000 >/dev/null && break; sleep 1; done
+          curl -s localhost:3000/api/tokens > tokens.json
+          node -e 'const d=require("./tokens.json");console.log("FILTER",JSON.stringify(d.filter&&d.filter.dropped),d.filter&&d.filter.passed);for(const t of d.tokens||[])console.log("COIN",t.symbol,"score",t.score,JSON.stringify(t.scoreBreakdown),JSON.stringify((t.flags||[]).map(f=>f.text)),"x",!!t.twitter,"tg",!!t.telegram,"web",!!t.website);if(d.error)console.log("ERROR",d.error)'
+          curl -s -o /dev/null -w "PAGE %{http_code}\n" localhost:3000/
+          echo "--- server log"; tail -20 server.log
