@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import {
   extractSocialLinks,
-  calculateSocialScore,
   extractTwitterUsername,
   buildTwitterProfileUrl,
 } from "@/social";
+import { scoreCoin } from "@/lib/scoring";
 
 import { getSocialMetrics } from "@/lib/socialCache";
 import { recordLiquiditySnapshot, getLiquidityDropPercent } from "@/lib/liquidity";
@@ -68,6 +68,7 @@ type DexPair = {
   };
 
   priceChange?: {
+    m5?: number;
     h1?: number;
     h24?: number;
   };
@@ -177,17 +178,6 @@ export async function GET() {
           "profile"
         );
 
-        const baseScore = calculateScore({
-          marketCap,
-          liquidity,
-          volume24h,
-          change24h,
-          buys24h,
-          sells24h,
-          buyPressure,
-          ageMinutes,
-        });
-
         results.push({
           name: main.baseToken?.name || "Unknown",
           symbol: main.baseToken?.symbol || "UNKNOWN",
@@ -210,9 +200,9 @@ export async function GET() {
           twitterUsername,
           telegram: socialLinks.telegram,
           website: socialLinks.website,
-          baseScore,
-          ...scoreWithSocial(baseScore, liquidity, liquidityDropPercent, socialLinks, social),
+          ...scoreWithSocial(main, ageMinutes, liquidityDropPercent, top10HolderPercent, socialLinks, social),
           // Kept for the second pass below.
+          _main: main,
           _socialLinks: socialLinks,
         });
       } catch (error) {
@@ -237,9 +227,10 @@ export async function GET() {
         Object.assign(
           token,
           scoreWithSocial(
-            token.baseScore as number,
-            token.liquidity as number,
+            token._main as DexPair,
+            token.ageMinutes as number,
             token.liquidityDropPercent as number | null,
+            token.top10HolderPercent as number | null,
             links,
             social
           )
@@ -247,7 +238,10 @@ export async function GET() {
       })
     );
 
-    for (const token of results) delete token._socialLinks;
+    for (const token of results) {
+      delete token._socialLinks;
+      delete token._main;
+    }
     results.sort((a, b) => b.score - a.score);
 
     return NextResponse.json({
@@ -292,43 +286,40 @@ function marketInput(
 }
 
 function scoreWithSocial(
-  baseScore: number,
-  liquidity: number,
+  pair: DexPair,
+  ageMinutes: number,
   liquidityDropPercent: number | null,
+  top10HolderPercent: number | null,
   socialLinks: ReturnType<typeof extractSocialLinks>,
   social: Awaited<ReturnType<typeof getSocialMetrics>>
 ) {
-  const socialScore = calculateSocialScore(socialLinks, {
+  const result = scoreCoin({
+    ageMinutes,
+    marketCap: pair.marketCap || pair.fdv || 0,
+    liquidity: pair.liquidity?.usd || 0,
+    volume1h: pair.volume?.h1 || 0,
+    change5m: typeof pair.priceChange?.m5 === "number" ? pair.priceChange.m5 : null,
+    change1h: typeof pair.priceChange?.h1 === "number" ? pair.priceChange.h1 : null,
+    change24h: pair.priceChange?.h24 || 0,
+    buys1h: pair.txns?.h1?.buys || 0,
+    sells1h: pair.txns?.h1?.sells || 0,
+    liquidityDropPercent,
+    top10HolderPercent,
+    hasX: !!socialLinks.twitter,
+    hasTelegram: !!socialLinks.telegram,
+    hasWebsite: !!socialLinks.website,
     twitterFollowers: social.twitterFollowers,
-    twitterEngagement: social.twitterEngagement,
-    telegramMembers: social.telegramMembers,
+    twitterAccountCreatedAt: social.twitterAccountCreatedAt,
     mentions24h: social.mentions24h,
+    telegramMembers: social.telegramMembers,
   });
 
-  const combinedScore = Math.round(baseScore * 0.75 + socialScore.score * 0.25);
-
-  // Liquidity protection for live trading tokens
-  const liquidityCap =
-    !Number.isFinite(liquidity) || liquidity <= 0 ? 10 :
-    liquidity < 1_000 ? 20 :
-    liquidity < 5_000 ? 35 :
-    liquidity < 10_000 ? 55 :
-    100;
-
-  const score = Math.max(0, Math.min(combinedScore, liquidityCap));
-
-  const liquidityDropPenalty =
-    liquidityDropPercent === null ? 0 :
-    liquidityDropPercent >= 50 ? 30 :
-    liquidityDropPercent >= 30 ? 15 :
-    liquidityDropPercent >= 15 ? 5 :
-    0;
-
   return {
-    score: Math.max(0, score - liquidityDropPenalty),
-    liquidityDropPenalty,
-    socialScore: socialScore.score,
-    socialBreakdown: socialScore.breakdown,
+    score: result.score,
+    scoreBreakdown: result.breakdown,
+    flags: result.flags,
+    // Social part shown out of 100 on the page.
+    socialScore: Math.round((result.breakdown.social / 20) * 100),
     telegramMembers: social.telegramMembers,
     twitterFollowers: social.twitterFollowers,
     mentions24h: social.mentions24h,
@@ -407,127 +398,6 @@ async function getDexPairs(mints: string[]) {
     list.sort((a, b) => (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0));
   }
   return byMint;
-}
-
-function calculateScore({
-  marketCap,
-  liquidity,
-  volume24h,
-  change24h,
-  buys24h,
-sells24h,
-buyPressure,
-  ageMinutes,
-}: {
-  marketCap: number;
-  liquidity: number;
-  volume24h: number;
-  change24h: number;
-  buys24h: number;
-sells24h: number;
-buyPressure: number;
-  ageMinutes: number;
-}) {
-  let score = 0;
-
-  // NEW LAUNCH — max 20
-  if (ageMinutes > 0 && ageMinutes <= 10) {
-    score += 20;
-  } else if (ageMinutes <= 30) {
-    score += 17;
-  } else if (ageMinutes <= 60) {
-    score += 14;
-  } else if (ageMinutes <= 180) {
-    score += 10;
-  } else if (ageMinutes <= 720) {
-    score += 5;
-  }
-
-  // MARKET CAP — max 20
-  if (marketCap >= 25_000 && marketCap < 75_000) {
-    score += 20;
-  } else if (marketCap >= 75_000 && marketCap < 150_000) {
-    score += 18;
-  } else if (marketCap >= 150_000 && marketCap < 300_000) {
-    score += 14;
-  } else if (marketCap >= 300_000 && marketCap < 500_000) {
-    score += 10;
-  } else if (marketCap > 0 && marketCap < 25_000) {
-    score += 6;
-  }
-
-  // LIQUIDITY — max 20
-  if (liquidity >= 75_000) {
-    score += 20;
-  } else if (liquidity >= 40_000) {
-    score += 18;
-  } else if (liquidity >= 20_000) {
-    score += 14;
-  } else if (liquidity >= 10_000) {
-    score += 9;
-  } else if (liquidity >= 5_000) {
-    score += 4;
-  }
-
-  // VOLUME — max 20
-  if (volume24h >= 500_000) {
-    score += 20;
-  } else if (volume24h >= 250_000) {
-    score += 18;
-  } else if (volume24h >= 100_000) {
-    score += 15;
-  } else if (volume24h >= 50_000) {
-    score += 11;
-  } else if (volume24h >= 20_000) {
-    score += 7;
-  } else if (volume24h >= 5_000) {
-    score += 3;
-  }
-
-  // MOMENTUM — max 20
-  if (change24h >= 20 && change24h < 100) {
-    score += 12;
-  } else if (change24h >= 100 && change24h < 300) {
-    score += 18;
-  } else if (change24h >= 300 && change24h < 1000) {
-    score += 20;
-  } else if (change24h >= 1000) {
-    score += 10;
-  } else if (change24h > 0) {
-    score += 6;
-  }
-
-  // BUY PRESSURE - max 10
-const totalTxns = buys24h + sells24h;
-
-if (totalTxns >= 20) {
-  if (buyPressure >= 0.60 && buyPressure <= 0.75) {
-    score += 10;
-  } else if (buyPressure > 0.50 && buyPressure < 0.60) {
-    score += 6;
-  } else if (buyPressure > 0.75 && buyPressure <= 0.90) {
-    score += 5;
-  } else if (buyPressure < 0.40) {
-    score -= 8;
-  }
-}
-
-  // RISK PENALTIES
-  if (liquidity < 5_000) {
-    score -= 20;
-  }
-
-  if (marketCap > 0 && marketCap < 10_000) {
-    score -= 10;
-  }
-
-  if (change24h <= -50) {
-    score -= 15;
-  } else if (change24h <= -25) {
-    score -= 8;
-  }
-
-  return Math.max(0, Math.min(score, 100));
 }
 
 // Runs `worker` over `items`, at most `limit` at a time.

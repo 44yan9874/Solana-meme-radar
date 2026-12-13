@@ -10,9 +10,18 @@ type Token = {
   marketCap: number;
   liquidity: number;
   liquidityDropPercent: number | null;
-liquidityDropPenalty: number;
+  flags?: Flag[];
+  scoreBreakdown?: {
+    moneyFlow: number;
+    momentum: number;
+    safety: number;
+    social: number;
+    penalty: number;
+  };
   volume24h: number;
   change24h: number;
+  volume1h?: number;
+  change1h?: number | null;
   ageMinutes: number;
   dexUrl: string;
   twitter: string | null;
@@ -27,6 +36,8 @@ socialBreakdown: {
 };
   score: number;
 };
+
+type Flag = { text: string; level: "red" | "yellow" };
 
 type FilterSummary = {
   checked: number;
@@ -172,8 +183,8 @@ export default function Home() {
                   <th className="p-4 text-left">Market Cap</th>
                   <th className="p-4 text-left">Liquidity</th>
                   <th className="p-4 text-left">Liquidity Risk</th>
-                  <th className="p-4 text-left">24H Volume</th>
-                  <th className="p-4 text-left">24H Change</th>
+                  <th className="p-4 text-left">1H Volume</th>
+                  <th className="p-4 text-left">1H Change</th>
                   <th className="p-4 text-left">Age</th>
                   <th className="p-4 text-left">Socials</th>
                   <th className="p-4 text-left">Combined Score</th>
@@ -220,23 +231,20 @@ export default function Home() {
           : token.liquidityDropPercent >= 15
           ? "Warning"
           : "No significant drop"}
-        {token.liquidityDropPenalty > 0
-          ? ` · -${token.liquidityDropPenalty} pts`
-          : ""}
       </span>
     </div>
   )}
 </td>
-                    <td className="p-4">${formatNumber(token.volume24h)}</td>
+                    <td className="p-4">${formatNumber(token.volume1h ?? 0)}</td>
 
                     <td
                       className={`p-4 ${
-                        token.change24h >= 0
+                        (token.change1h ?? 0) >= 0
                           ? "text-green-400"
                           : "text-red-400"
                       }`}
                     >
-                      {token.change24h}%
+                      {token.change1h ?? "–"}%
                     </td>
                     <td className="p-4">
   {formatAge(token.ageMinutes)}
@@ -298,6 +306,35 @@ TG {token.telegramMembers != null
                       >
                         {token.score}/100
                       </span>
+                      {token.scoreBreakdown && (
+                        <div
+                          className="text-xs text-gray-500 mt-2"
+                          title="Money flow / Momentum / Safety / Social"
+                        >
+                          Money {token.scoreBreakdown.moneyFlow}/35 · Momentum{" "}
+                          {token.scoreBreakdown.momentum}/20 · Safety{" "}
+                          {token.scoreBreakdown.safety}/25 · Social{" "}
+                          {token.scoreBreakdown.social}/20
+                          {token.scoreBreakdown.penalty > 0 &&
+                            ` · -${token.scoreBreakdown.penalty}`}
+                        </div>
+                      )}
+                      {token.flags && token.flags.length > 0 && (
+                        <div className="flex flex-col gap-1 mt-2">
+                          {token.flags.map((flag) => (
+                            <span
+                              key={flag.text}
+                              className={`text-xs ${
+                                flag.level === "red"
+                                  ? "text-red-400"
+                                  : "text-yellow-400"
+                              }`}
+                            >
+                              ⚠ {flag.text}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </td>
 
                     <td className="p-4">
