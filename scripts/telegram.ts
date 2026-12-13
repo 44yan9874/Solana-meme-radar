@@ -1,17 +1,27 @@
 // Sending Telegram messages from the background jobs.
 
-export function telegramConfigured() {
-  return !!process.env.TELEGRAM_BOT_TOKEN && !!process.env.TELEGRAM_CHAT_ID;
+// TELEGRAM_CHAT_ID can hold several chats separated by commas, e.g.
+// "5965233038,123456789,-1001234567890" (your account, a second account,
+// a group). Every alert goes to all of them.
+function chatIds() {
+  return (process.env.TELEGRAM_CHAT_ID ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
 }
 
-export async function sendTelegram(html: string) {
+export function telegramConfigured() {
+  return !!process.env.TELEGRAM_BOT_TOKEN && chatIds().length > 0;
+}
+
+async function sendTo(chatId: string, html: string) {
   const response = await fetch(
     `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        chat_id: process.env.TELEGRAM_CHAT_ID,
+        chat_id: chatId,
         text: html,
         parse_mode: "HTML",
         disable_web_page_preview: true,
@@ -19,7 +29,17 @@ export async function sendTelegram(html: string) {
     }
   );
   const data = (await response.json()) as { ok?: boolean; description?: string };
-  if (!data.ok) throw new Error(`Telegram: ${data.description || response.status}`);
+  if (!data.ok) throw new Error(`Telegram (${chatId}): ${data.description || response.status}`);
+}
+
+// Sends to every chat. One chat failing (e.g. the bot was removed from a
+// group) doesn't stop the others; it only fails if none worked.
+export async function sendTelegram(html: string) {
+  const ids = chatIds();
+  const results = await Promise.allSettled(ids.map((id) => sendTo(id, html)));
+  const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+  for (const f of failed) console.error(f.reason instanceof Error ? f.reason.message : f.reason);
+  if (ids.length && failed.length === ids.length) throw new Error("Telegram: no chat received the message");
 }
 
 export function esc(text: unknown) {

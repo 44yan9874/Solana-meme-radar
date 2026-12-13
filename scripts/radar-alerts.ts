@@ -3,7 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { runRadar, type RadarToken } from "../src/lib/radar";
 import { trackResults } from "./track-results";
 import { isOffensiveName } from "../src/lib/nameFilter";
-import { esc, money, sendTelegram } from "./telegram";
+import { esc, money, sendTelegram, telegramConfigured } from "./telegram";
 
 // Runs the radar in the background (GitHub Actions, every ~5 minutes) and
 // sends a Telegram message for each coin that scores ALERT_SCORE or more.
@@ -21,8 +21,6 @@ const ALERT_MAX_AGE_MIN = Number(process.env.ALERT_MAX_AGE_MIN || 20);
 // Never send more than this many alerts in one run.
 const MAX_ALERTS_PER_RUN = 5;
 
-const botToken = process.env.TELEGRAM_BOT_TOKEN;
-const chatId = process.env.TELEGRAM_CHAT_ID;
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
@@ -68,14 +66,16 @@ function buildMessage(t: RadarToken) {
 }
 
 async function main() {
-  if (!botToken || !chatId) {
+  if (!telegramConfigured()) {
     console.log("TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set - alerts are off.");
     return;
   }
   if (!supabaseUrl || !supabaseKey) throw new Error("Missing Supabase environment variables");
 
   if (process.env.SEND_TEST === "true") {
-    await sendTelegram("✅ <b>SMR alerts are connected.</b>\nYou'll get a message here when a coin scores " + ALERT_SCORE + " or more.");
+    await sendTelegram(
+      "✅ <b>SMR alerts are connected.</b>\nThis chat will get 🟡 early alerts, 🟢 radar alerts and 📈/⚠️ follow-ups."
+    );
     console.log("Test message sent.");
     return;
   }
