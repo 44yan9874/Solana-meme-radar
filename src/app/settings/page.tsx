@@ -121,6 +121,7 @@ export default function SettingsPage() {
               <Rule label="Social" value="20" />
               <Rule label="No socials at all" value="capped at 45" />
               <Rule label="Old X account" value="−15" />
+              <Rule label="Room to grow (market cap)" value="+5 under $75K … −25 over $1M" />
               <Rule label="Pool dropping" value="−5 to −30" />
               <Rule label="Insiders bought 40%+ at launch" value="−20" />
               <Rule label="Creator bought 20%+ at launch" value="−15" />
@@ -128,12 +129,16 @@ export default function SettingsPage() {
               <Rule label="Shown on the radar" value="60 and above" />
             </Rules>
             <Rules title="Alerts & costs">
-              <Rule label="Telegram alert at score" value={`${ALERT_SCORE}+`} />
+              <Rule label="🟢 Telegram alert at score" value={`${ALERT_SCORE}+`} />
+              <Rule label="🟢 Only if market cap under" value="$100K" />
+              <Rule label="🟢 Only if younger than" value="60 min" />
               <Rule label="Alerts per coin" value="once" />
               <Rule label="Background scan" value="every 5 min" />
               <Rule label="X checks budget" value={`$${DAILY_X_BUDGET_USD} / day`} />
               <Rule label="X profile re-check" value="every 30 min" />
               <Rule label="X mentions (top 5 coins)" value="every 2 h" />
+              <Rule label="🟡 Early: coin age" value="2–30 min" />
+              <Rule label="🟡 Early: last 5 min" value="15+ buys, 1.3× sells, $1.5K+" />
               <Rule label="🟡 Early alert at early score" value="60+" />
               <Rule label="🟡 Early: blocked if insiders hold" value="40%+ (creator 20%+)" />
             </Rules>

@@ -5,7 +5,8 @@
 //   Safety      25  - pool size, pool vs market cap, whale holdings
 //   Social      20  - X, Telegram, website, followers, mentions
 //
-// Then penalties and warning flags. All limits here are a starting point
+// Plus "room to grow" (+5 under $75K market cap, down to -25 over $1M),
+// then penalties and warning flags. All limits here are a starting point
 // to tune once we have real results.
 
 export type ScoreInput = {
@@ -46,6 +47,7 @@ export type ScoreResult = {
     safety: number;
     social: number;
     penalty: number;
+    room: number;
   };
   flags: Flag[];
 };
@@ -203,7 +205,19 @@ export function scoreCoin(c: ScoreInput): ScoreResult {
     }
   }
 
-  let score = moneyFlow + momentum + safety + social - penalty;
+  // Room to grow: 3x from $50K needs far less new money than 3x from $500K.
+  let room = 0;
+  if (c.marketCap > 0) {
+    if (c.marketCap <= 75_000) room = 5;
+    else if (c.marketCap > 1_000_000) room = -25;
+    else if (c.marketCap > 300_000) room = -15;
+    else if (c.marketCap > 150_000) room = -5;
+    if (c.marketCap > 300_000) {
+      flags.push({ text: "Already big: less room for a 3x", level: "yellow" });
+    }
+  }
+
+  let score = moneyFlow + momentum + safety + social + room - penalty;
 
   // No X, Telegram or website at all: often a quick rug. Cap the score.
   if (!c.hasX && !c.hasTelegram && !c.hasWebsite) {
@@ -213,7 +227,7 @@ export function scoreCoin(c: ScoreInput): ScoreResult {
 
   return {
     score: Math.max(0, Math.min(100, Math.round(score))),
-    breakdown: { moneyFlow, momentum, safety, social, penalty },
+    breakdown: { moneyFlow, momentum, safety, social, penalty, room },
     flags,
   };
 }

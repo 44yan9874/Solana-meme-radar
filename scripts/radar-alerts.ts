@@ -13,6 +13,9 @@ import { esc, money, sendTelegram } from "./telegram";
 // because the radar code is marked server-only.
 
 const ALERT_SCORE = Number(process.env.ALERT_SCORE || 65);
+// Only alert while there's still room to run: small and young coins.
+const ALERT_MAX_MARKET_CAP = Number(process.env.ALERT_MAX_MARKET_CAP || 100_000);
+const ALERT_MAX_AGE_MIN = Number(process.env.ALERT_MAX_AGE_MIN || 60);
 // Never send more than this many alerts in one run.
 const MAX_ALERTS_PER_RUN = 5;
 
@@ -90,7 +93,19 @@ async function main() {
     `Radar: ${radar.filter.passed} of ${radar.filter.checked} passed the money filter`
   );
 
-  const strong = radar.tokens.filter((t) => t.score >= ALERT_SCORE);
+  const highScore = radar.tokens.filter((t) => t.score >= ALERT_SCORE);
+  const strong = highScore.filter(
+    (t) =>
+      Number(t.marketCap) <= ALERT_MAX_MARKET_CAP && Number(t.ageMinutes) <= ALERT_MAX_AGE_MIN
+  );
+  if (highScore.length > strong.length) {
+    console.log(
+      `Not alerted (too big or too old): ${highScore
+        .filter((t) => !strong.includes(t))
+        .map((t) => `${t.symbol} MC ${money(t.marketCap)} age ${t.ageMinutes}m`)
+        .join(", ")}`
+    );
+  }
 
   // Save a summary of this run for the dashboard's mini charts.
   const { error: runError } = await supabase.from("radar_runs").insert({

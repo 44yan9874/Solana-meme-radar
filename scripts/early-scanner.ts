@@ -14,11 +14,11 @@ import { esc, money, sendTelegram, telegramConfigured } from "./telegram";
 export const EARLY = {
   minAgeMin: 2,
   maxAgeMin: 30,
-  minMarketCapUsd: 6_000,
-  minBuys5m: 20,
+  minMarketCapUsd: 5_000,
+  minBuys5m: 15,
   // buys must be at least this many times the sells in the last 5 minutes
-  minBuySellRatio: 1.5,
-  minVolume5mUsd: 2_000,
+  minBuySellRatio: 1.3,
+  minVolume5mUsd: 1_500,
   // copycats: another coin with the same name launched earlier in this
   // window. Not thrown out (sometimes a copy is the one people trade), but
   // they lose points and the alert warns about it.
