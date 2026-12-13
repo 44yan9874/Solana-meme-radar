@@ -84,6 +84,7 @@ export type Stats = {
     symbol: string | null;
     score: number | null;
     alerted_at: string;
+    kind?: "confirmed" | "early";
   }[];
   sources: {
     pumpfun: string | null;

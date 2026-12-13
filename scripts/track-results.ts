@@ -49,7 +49,9 @@ export async function trackResults(
   alerted: Set<string>
 ) {
   await recordSightings(supabase, coins, alerted);
-  await runCheckpoints(supabase);
+  await runCheckpoints(supabase, "radar_results");
+  // 🟡 Early alerts are followed up the same way (table may not exist yet).
+  await runCheckpoints(supabase, "early_alerts");
 }
 
 async function recordSightings(supabase: SupabaseClient, coins: RadarCoin[], alerted: Set<string>) {
@@ -106,10 +108,10 @@ async function recordSightings(supabase: SupabaseClient, coins: RadarCoin[], ale
   }
 }
 
-async function runCheckpoints(supabase: SupabaseClient) {
+async function runCheckpoints(supabase: SupabaseClient, table: "radar_results" | "early_alerts") {
   const since = new Date(Date.now() - 26 * HOUR).toISOString();
   const { data, error } = await supabase
-    .from("radar_results")
+    .from(table)
     .select(
       "token_address, pair_address, first_seen_at, price_at_first, liquidity_at_first, peak_pct, low_pct, checked_1h_at, checked_6h_at, checked_24h_at"
     )
@@ -117,7 +119,7 @@ async function runCheckpoints(supabase: SupabaseClient) {
     .order("first_seen_at", { ascending: true })
     .limit(500);
   if (error) {
-    console.error("Results read failed:", error.message);
+    console.error(`Results read failed (${table}):`, error.message);
     return;
   }
 
@@ -136,7 +138,7 @@ async function runCheckpoints(supabase: SupabaseClient) {
   if (!due.length) return;
 
   const batch = due.slice(0, MAX_CHECKS_PER_RUN);
-  const liquidity = await currentLiquidity(batch.map((d) => d.row.token_address));
+  const market = await currentMarket(batch.map((d) => d.row.token_address));
 
   for (const { row, cp, also } of batch) {
     const base = num(row.price_at_first);
@@ -146,16 +148,20 @@ async function runCheckpoints(supabase: SupabaseClient) {
     // Checkpoints we skipped (e.g. job was down) are marked done too.
     for (const col of also) update[`checked_${col}_at`] = new Date().toISOString();
 
-    const liqNow = liquidity.get(row.token_address);
+    const now = market.get(row.token_address);
+    const liqNow = now?.liquidity;
     if (liqNow !== undefined) update.liquidity_now = liqNow;
+    // A coin that graduated from Pump.fun moved to a new pool: follow it.
+    const pool = now?.pair ?? row.pair_address;
+    if (now?.pair && now.pair !== row.pair_address) update.pair_address = now.pair;
 
     let priceAt: number | null = null;
     let peak: number | null = null;
     let low: number | null = null;
 
-    if (base && row.pair_address) {
+    if (base && pool) {
       await sleep(GT_GAP_MS);
-      const candles = await getCandles(row.pair_address, cp.path, cp.aggregate, cp.limit);
+      const candles = await getCandles(pool, cp.path, cp.aggregate, cp.limit);
       const inWindow = candles.filter((c) => c.t * 1000 >= firstMs - 5 * 60_000 && c.t * 1000 <= endMs);
       if (inWindow.length) {
         priceAt = inWindow[inWindow.length - 1].c;
@@ -163,6 +169,10 @@ async function runCheckpoints(supabase: SupabaseClient) {
         low = Math.min(...inWindow.map((c) => c.l));
       }
     }
+
+    // No candles in the window, but the check is on time: use today's price.
+    const late = Date.now() - endMs;
+    if (priceAt === null && now?.price && late < 20 * 60_000) priceAt = now.price;
 
     const liqFirst = num(row.liquidity_at_first);
     const pulled =
@@ -189,12 +199,12 @@ async function runCheckpoints(supabase: SupabaseClient) {
     if (pulled || (typeof change === "number" && change <= -90)) update.rugged = true;
 
     const { error: updateError } = await supabase
-      .from("radar_results")
+      .from(table)
       .update(update)
       .eq("token_address", row.token_address);
     if (updateError) console.error("Results update failed:", updateError.message);
   }
-  console.log(`Results: checked ${batch.length} coin(s), ${due.length - batch.length} still waiting`);
+  console.log(`Results (${table}): checked ${batch.length} coin(s), ${due.length - batch.length} still waiting`);
 }
 
 async function getCandles(pool: string, path: string, aggregate: number, limit: number) {
@@ -213,22 +223,29 @@ async function getCandles(pool: string, path: string, aggregate: number, limit: 
   }
 }
 
-async function currentLiquidity(mints: string[]) {
-  const out = new Map<string, number>();
+// Pool size, price and best pool for each coin right now (DEX Screener).
+async function currentMarket(mints: string[]) {
+  const out = new Map<string, { liquidity: number; price: number | null; pair: string | null }>();
   try {
     const response = await fetch(`https://api.dexscreener.com/tokens/v1/solana/${mints.join(",")}`);
     if (!response.ok) return out;
     const pairs = (await response.json()) as {
       baseToken?: { address?: string };
       liquidity?: { usd?: number };
+      priceUsd?: string;
+      pairAddress?: string;
     }[];
     for (const p of Array.isArray(pairs) ? pairs : []) {
       const mint = p.baseToken?.address;
       if (!mint) continue;
-      out.set(mint, Math.max(out.get(mint) ?? 0, p.liquidity?.usd ?? 0));
+      const liq = p.liquidity?.usd ?? 0;
+      const cur = out.get(mint);
+      if (!cur || liq > cur.liquidity) {
+        out.set(mint, { liquidity: liq, price: Number(p.priceUsd) || null, pair: p.pairAddress ?? null });
+      }
     }
     // Coins with no pair at all any more have no liquidity.
-    for (const mint of mints) if (!out.has(mint)) out.set(mint, 0);
+    for (const mint of mints) if (!out.has(mint)) out.set(mint, { liquidity: 0, price: null, pair: null });
   } catch {
     // Leave unknown.
   }

@@ -51,13 +51,14 @@ export default function AnalyticsPage() {
   const [data, setData] = useState<Results | null>(null);
   const [status, setStatus] = useState<"loading" | "ok" | "missing-table" | "error">("loading");
   const [onlyAlerted, setOnlyAlerted] = useState(false);
+  const [source, setSource] = useState<"radar" | "early">("radar");
   const [showAllNames] = useShowAllNames();
 
   useEffect(() => {
     let stopped = false;
     async function load() {
       try {
-        const response = await fetch("/api/results");
+        const response = await fetch(source === "early" ? "/api/results?source=early" : "/api/results");
         const json = await response.json();
         if (stopped) return;
         if (!response.ok) {
@@ -76,7 +77,14 @@ export default function AnalyticsPage() {
       stopped = true;
       clearInterval(timer);
     };
-  }, []);
+  }, [source]);
+
+  function pickSource(next: "radar" | "early") {
+    if (next === source) return;
+    setStatus("loading");
+    setData(null);
+    setSource(next);
+  }
 
   const rows = (data?.rows ?? []).filter((r) => !onlyAlerted || r.alerted);
 
@@ -93,19 +101,49 @@ export default function AnalyticsPage() {
       }
     >
 
+        <div className="mt-4 flex gap-2">
+          {(
+            [
+              ["radar", "🟢 Main radar"],
+              ["early", "🟡 Early alerts"],
+            ] as ["radar" | "early", string][]
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => pickSource(id)}
+              className={`rounded-lg border px-3 py-1.5 text-sm ${
+                source === id
+                  ? "border-purple-400/60 bg-purple-600/25 text-white"
+                  : "border-purple-500/15 text-gray-400 hover:text-white"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {source === "early" && (
+          <p className="mt-2 max-w-3xl text-xs text-gray-500">
+            Early alerts are coins caught in their first 30 minutes on Pump.fun. Compare them with
+            the main radar: do they make more, and how many more of them rug?
+          </p>
+        )}
+
         {status === "loading" ? (
           <p className="mt-10 text-gray-500">Loading results…</p>
         ) : status === "missing-table" ? (
           <Panel className="mt-6 p-5 text-sm text-gray-300">
-            The results table hasn&apos;t been created yet. Run <code>supabase/radar_results.sql</code>{" "}
+            The results table hasn&apos;t been created yet. Run{" "}
+            <code>{source === "early" ? "supabase/early_alerts.sql" : "supabase/radar_results.sql"}</code>{" "}
             in the Supabase SQL Editor.
           </Panel>
         ) : status === "error" || !data ? (
           <p className="mt-10 text-gray-500">Results unavailable right now.</p>
         ) : data.overall.coins === 0 ? (
           <Panel className="mt-6 p-5 text-sm text-gray-300">
-            Nothing tracked yet. Coins are recorded every 5 minutes; the first 1-hour results
-            appear about an hour after that.
+            {source === "early"
+              ? "No early alerts yet. They're sent when a coin in its first 30 minutes shows strong early buying."
+              : "Nothing tracked yet. Coins are recorded every 5 minutes; the first 1-hour results appear about an hour after that."}
           </Panel>
         ) : (
           <>
@@ -121,7 +159,9 @@ export default function AnalyticsPage() {
 
             {/* By score */}
             <Panel className="mt-5 overflow-x-auto p-4 sm:p-5">
-              <h2 className="font-semibold">By score when first spotted</h2>
+              <h2 className="font-semibold">
+                {source === "early" ? "By early score" : "By score when first spotted"}
+              </h2>
               <p className="mt-1 text-xs text-gray-500">
                 If the score works, higher rows should show more coins up and fewer rugs. Small
                 numbers of coins can mislead — wait for at least 20–30 per row.
@@ -142,7 +182,10 @@ export default function AnalyticsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {[...data.bands, { ...data.alerted, label: "Alerted coins" }].map((b) => (
+                  {[
+                    ...data.bands,
+                    ...(source === "radar" ? [{ ...data.alerted, label: "Alerted coins" }] : []),
+                  ].map((b) => (
                     <tr
                       key={b.label}
                       className={`border-b border-purple-500/5 ${b.label === "Alerted coins" ? "bg-purple-500/5 font-semibold" : ""}`}
@@ -167,7 +210,7 @@ export default function AnalyticsPage() {
             <Panel className="mt-5 p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-semibold">Every coin</h2>
-                <label className="flex items-center gap-2 text-xs text-gray-400">
+                <label className={`flex items-center gap-2 text-xs text-gray-400 ${source === "early" ? "hidden" : ""}`}>
                   <input
                     type="checkbox"
                     checked={onlyAlerted}

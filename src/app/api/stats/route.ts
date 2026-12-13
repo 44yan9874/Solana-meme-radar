@@ -114,7 +114,29 @@ export async function GET() {
     latestTime("social_snapshots", "recorded_at", ["tier", "null"]),
     getSolPrice(),
   ]);
-  const [launchesPerHour, runsResult] = await Promise.all([hourlyLaunches, runs]);
+  const earlyAlerts = supabase
+    .from("early_alerts")
+    .select("token_address, symbol, first_score, first_seen_at")
+    .order("first_seen_at", { ascending: false })
+    .limit(30);
+  const [launchesPerHour, runsResult, earlyResult] = await Promise.all([
+    hourlyLaunches,
+    runs,
+    earlyAlerts,
+  ]);
+  // Main (🟢) and early (🟡) alerts together, newest first.
+  const allAlerts = [
+    ...(alertsResult.data ?? []).map((a) => ({ ...a, kind: "confirmed" as const })),
+    ...(earlyResult.data ?? []).map((a) => ({
+      token_address: a.token_address,
+      symbol: a.symbol,
+      score: a.first_score,
+      alerted_at: a.first_seen_at,
+      kind: "early" as const,
+    })),
+  ]
+    .sort((a, b) => Date.parse(b.alerted_at) - Date.parse(a.alerted_at))
+    .slice(0, 40);
   const runList = [...(runsResult.data ?? [])].reverse();
 
   return NextResponse.json({
@@ -122,7 +144,7 @@ export async function GET() {
     launches24h,
     graduated24h,
     alerts24h,
-    recentAlerts: alertsResult.data ?? [],
+    recentAlerts: allAlerts,
     sources: {
       pumpfun: lastLaunch,
       liquidity: lastLiquidity,

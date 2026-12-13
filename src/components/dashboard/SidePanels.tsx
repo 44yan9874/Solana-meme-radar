@@ -60,7 +60,7 @@ export function ScanningSources({ stats, radarOk }: { stats: Stats | null; radar
   );
 }
 
-type AlertTab = "all" | "radar" | "today";
+type AlertTab = "all" | "early" | "radar" | "today";
 
 export function RecentAlerts({
   stats,
@@ -79,6 +79,7 @@ export function RecentAlerts({
   const today = new Date().toDateString();
 
   const filtered = all.filter((a) => {
+    if (tab === "early") return a.kind === "early";
     if (tab === "radar") return tokens.some((t) => t.address === a.token_address);
     if (tab === "today") return new Date(a.alerted_at).toDateString() === today;
     return true;
@@ -94,11 +95,12 @@ export function RecentAlerts({
         </span>
       </div>
 
-      <div className="mt-3 flex gap-1.5">
+      <div className="mt-3 flex flex-wrap gap-1.5">
         {(
           [
             ["all", "All"],
-            ["radar", "On radar now"],
+            ["early", "🟡 Early"],
+            ["radar", "On radar"],
             ["today", "Today"],
           ] as [AlertTab, string][]
         ).map(([id, label]) => (
@@ -118,7 +120,7 @@ export function RecentAlerts({
       {alerts.length === 0 ? (
         <p className="mt-3 text-sm text-gray-500">
           {all.length === 0
-            ? "No alerts yet. You'll get a Telegram message when a coin scores 65+."
+            ? "No alerts yet. You'll get a Telegram message when a coin scores 65+, or a 🟡 early alert when a brand-new coin shows strong early buying."
             : "No alerts in this view."}
         </p>
       ) : (
@@ -136,11 +138,17 @@ export function RecentAlerts({
                   }
                   className="flex w-full items-start gap-3 rounded-lg text-left hover:bg-purple-500/5"
                 >
-                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-purple-600/20">
-                    🚨
+                  <span
+                    className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                      a.kind === "early" ? "bg-yellow-500/15" : "bg-purple-600/20"
+                    }`}
+                  >
+                    {a.kind === "early" ? "🟡" : "🚨"}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium">High score token</span>
+                    <span className="block text-sm font-medium">
+                      {a.kind === "early" ? "Early mover (high risk)" : "High score token"}
+                    </span>
                     <span className="block truncate text-xs text-gray-400">
                       {!showAllNames && isOffensiveName(a.symbol)
                         ? "[name hidden]"
