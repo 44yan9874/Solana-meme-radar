@@ -1,87 +1,95 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import LiquidityChart from "@/components/LiquidityChart";
-type Token = {
-  name: string;
-  symbol: string;
-  address: string;
-  priceUsd: string;
-  marketCap: number;
-  liquidity: number;
-  liquidityDropPercent: number | null;
-  flags?: Flag[];
-  scoreBreakdown?: {
-    moneyFlow: number;
-    momentum: number;
-    safety: number;
-    social: number;
-    penalty: number;
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Logo, MobileNav, Sidebar, type NavTarget } from "@/components/dashboard/Sidebar";
+import { HIGH_SCORE, Opportunities, type Tab } from "@/components/dashboard/Opportunities";
+import { TokenDetail } from "@/components/dashboard/TokenDetail";
+import { MarketOverview, RecentAlerts, ScanningSources } from "@/components/dashboard/SidePanels";
+import { NewLaunches } from "@/components/dashboard/NewLaunches";
+import { Panel, StatusDot } from "@/components/dashboard/ui";
+import { formatCount } from "@/components/dashboard/format";
+import type { FilterSummary, Launch, Stats, Token } from "@/components/dashboard/types";
+
+const REFRESH_MS = 60_000;
+const WATCHLIST_KEY = "smr-watchlist";
+const WATCHLIST_EVENT = "smr-watchlist-change";
+
+// The watchlist is kept in this browser only (localStorage).
+function readWatchlist() {
+  try {
+    return localStorage.getItem(WATCHLIST_KEY) || "[]";
+  } catch {
+    return "[]";
+  }
+}
+
+function subscribeWatchlist(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(WATCHLIST_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(WATCHLIST_EVENT, onChange);
   };
-  volume24h: number;
-  change24h: number;
-  volume1h?: number;
-  change1h?: number | null;
-  ageMinutes: number;
-  dexUrl: string;
-  twitter: string | null;
-telegram: string | null;
-telegramMembers: number | null;
-website: string | null;
-socialScore: number;
-socialBreakdown: {
-  twitter: number;
-  telegram: number;
-  website: number;
-};
-  score: number;
-};
-
-type Flag = { text: string; level: "red" | "yellow" };
-
-type FilterSummary = {
-  checked: number;
-  passed: number;
-  dropped: Record<string, number>;
-};
-
-type Launch = {
-  mint: string;
-  age: string;
-  ageSeconds: number;
-  status: string;
-  dexStatus: "NEW" | "GRADUATED";
-  tokenUrl: string;
-  name?: string;
-  symbol?: string;
-  marketCap?: number;
-  liquidity?: number;
-  dexUrl?: string;
-  socialScore?: number;
-};
+}
 
 export default function Home() {
   const [tokens, setTokens] = useState<Token[]>([]);
+  const [filter, setFilter] = useState<FilterSummary | null>(null);
   const [loading, setLoading] = useState(true);
-  const isFetchingRef = useRef(false);
-  const [selectedChart, setSelectedChart] = useState<string | null>(null);
+  const [radarError, setRadarError] = useState(false);
   const [launches, setLaunches] = useState<Launch[]>([]);
   const [launchesError, setLaunchesError] = useState(false);
-  const [filter, setFilter] = useState<FilterSummary | null>(null);
+  const [stats, setStats] = useState<Stats | null>(null);
 
-  useEffect(() => {
-  loadTokens();
-  loadLaunches();
+  const [tab, setTab] = useState<Tab>("all");
+  const [search, setSearch] = useState("");
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [selected, setSelected] = useState<Token | null>(null);
+  const [active, setActive] = useState<NavTarget>("dashboard");
+  const watchlistJson = useSyncExternalStore(subscribeWatchlist, readWatchlist, () => "[]");
+  const watchlist = useMemo(() => {
+    try {
+      const list = JSON.parse(watchlistJson);
+      return new Set<string>(Array.isArray(list) ? list.map(String) : []);
+    } catch {
+      return new Set<string>();
+    }
+  }, [watchlistJson]);
 
-  const interval = setInterval(() => {
-    loadTokens();
-    loadLaunches();
-  }, 60_000);
+  const isFetchingRef = useRef(false);
 
-  return () => clearInterval(interval);
-}, []);
+  function toggleWatch(address: string) {
+    const next = new Set(watchlist);
+    if (next.has(address)) next.delete(address);
+    else next.add(address);
+    try {
+      localStorage.setItem(WATCHLIST_KEY, JSON.stringify([...next]));
+      window.dispatchEvent(new Event(WATCHLIST_EVENT));
+    } catch {
+      // Storage unavailable (e.g. private mode); nothing to save to.
+    }
+  }
 
-  async function loadLaunches() {
+  const loadTokens = useCallback(async () => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
+    setLoading(true);
+    try {
+      const response = await fetch("/api/tokens");
+      const data = await response.json();
+      setTokens(data.tokens || []);
+      setFilter(data.filter || null);
+      setRadarError(!response.ok);
+    } catch (error) {
+      console.error("Failed to load tokens:", error);
+      setRadarError(true);
+    } finally {
+      isFetchingRef.current = false;
+      setLoading(false);
+    }
+  }, []);
+
+  const loadLaunches = useCallback(async () => {
     try {
       const response = await fetch("/api/launches");
       const data = await response.json();
@@ -91,439 +99,198 @@ export default function Home() {
       console.error("Failed to load launches:", error);
       setLaunchesError(true);
     }
-  }
+  }, []);
 
-  async function loadTokens() {
-  if (isFetchingRef.current) return;
-
-  isFetchingRef.current = true;
-
-  try {
-    setLoading(true);
-
-      const response = await fetch("/api/tokens");
-      const data = await response.json();
-
-      setTokens(data.tokens || []);
-      setFilter(data.filter || null);
+  const loadStats = useCallback(async () => {
+    try {
+      const response = await fetch("/api/stats");
+      if (response.ok) setStats(await response.json());
     } catch (error) {
-      console.error("Failed to load tokens:", error);
-    } finally {
-      isFetchingRef.current = false;
-      setLoading(false);
+      console.error("Failed to load stats:", error);
     }
+  }, []);
+
+  const refreshAll = useCallback(() => {
+    loadTokens();
+    loadLaunches();
+    loadStats();
+  }, [loadTokens, loadLaunches, loadStats]);
+
+  // First load straight away.
+  useEffect(() => {
+    const first = setTimeout(refreshAll, 0);
+    return () => clearTimeout(first);
+  }, [refreshAll]);
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const interval = setInterval(refreshAll, REFRESH_MS);
+    return () => clearInterval(interval);
+  }, [autoRefresh, refreshAll]);
+
+  // The open detail panel shows the newest numbers after each refresh.
+  const selectedToken = selected
+    ? tokens.find((t) => t.address === selected.address) ?? selected
+    : null;
+
+  function navigate(target: NavTarget) {
+    setActive(target);
+    if (target === "watchlist") setTab("watchlist");
+    if (target === "radar") setTab("all");
+    const id =
+      target === "dashboard" ? "top" : target === "watchlist" ? "radar" : target;
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
+
+  const highScoreCount = tokens.filter((t) => t.score >= HIGH_SCORE).length;
+  const pumpfunLive = !!stats?.online.pumpfun;
 
   return (
-    <main className="min-h-screen bg-black text-white p-6">
-      <div className="max-w-7xl mx-auto">
-        <div className="mb-8">
-          <h1 className="text-4xl font-bold">🚨 Solana Meme Radar</h1>
-          <p className="text-gray-400 mt-2">
-            Finding low-cap Solana meme coins before they trend.
-          </p>
-        </div>
+    <div className="flex min-h-screen bg-[#05040b] text-white [background-image:radial-gradient(ellipse_at_top_left,rgba(124,58,237,0.18),transparent_45%),radial-gradient(ellipse_at_bottom_right,rgba(168,85,247,0.12),transparent_45%)]">
+      <Sidebar active={active} onNavigate={navigate} />
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-          <StatCard title="Coins Found" value={tokens.length.toString()} />
-          <StatCard
-            title="High Score"
-            value={
-              tokens.length
-                ? Math.max(...tokens.map((token) => token.score)).toString()
-                : "0"
-            }
-          />
-          <StatCard title="Network" value="Solana" />
-          <StatCard title="Radar" value="ONLINE" />
-        </div>
-
-        <div className="flex justify-between items-center mb-5">
-          <h2 className="text-2xl font-semibold">Live Radar</h2>
-
-          <button
-            onClick={() => {
-              loadTokens();
-              loadLaunches();
-            }}
-            className="bg-green-500 hover:bg-green-400 text-black font-semibold px-5 py-2 rounded-lg"
-          >
-            {loading ? "Scanning..." : "Refresh Radar"}
-          </button>
-        </div>
-
-        {filter && (
-          <p className="text-gray-400 text-sm mb-4">
-            Money filter: {filter.passed} of {filter.checked} coins passed
-            {Object.entries(filter.dropped).some(([, n]) => n > 0) && (
-              <>
-                {" "}· dropped:{" "}
-                {Object.entries(filter.dropped)
-                  .filter(([, n]) => n > 0)
-                  .map(([reason, n]) => `${reason} ${n}`)
-                  .join(", ")}
-              </>
-            )}
-          </p>
-        )}
-
-        {loading && tokens.length === 0 ? (
-          <div className="text-gray-400">Scanning Solana...</div>
-        ) : tokens.length === 0 ? (
-          <div className="border border-gray-800 rounded-xl p-10 text-center">
-            No coins are passing the money filter right now.
+      <main id="top" className="min-w-0 flex-1 px-4 pb-28 pt-4 sm:px-6 lg:pb-10 lg:pt-6">
+        {/* Header */}
+        <div className="mb-5 flex flex-wrap items-center gap-3">
+          <div className="lg:hidden">
+            <Logo />
           </div>
-        ) : (
-          <div className="overflow-x-auto border border-gray-800 rounded-xl">
-            <table className="w-full text-sm">
-              <thead className="bg-gray-900 text-gray-400">
-                <tr>
-                  <th className="p-4 text-left">Coin</th>
-                  <th className="p-4 text-left">Price</th>
-                  <th className="p-4 text-left">Market Cap</th>
-                  <th className="p-4 text-left">Liquidity</th>
-                  <th className="p-4 text-left">Liquidity Risk</th>
-                  <th className="p-4 text-left">1H Volume</th>
-                  <th className="p-4 text-left">1H Change</th>
-                  <th className="p-4 text-left">Age</th>
-                  <th className="p-4 text-left">Socials</th>
-                  <th className="p-4 text-left">Combined Score</th>
-                  <th className="p-4 text-left">DEX</th>
-                </tr>
-              </thead>
 
-              <tbody>
-                {tokens.map((token, index) => (
-  <tr
-    key={`${token.address}-${index}`}
-                    className="border-t border-gray-800 hover:bg-gray-950"
-                  >
-                    <td className="p-4">
-                      <div className="font-semibold">{token.name}</div>
-                      <div className="text-gray-500">${token.symbol}</div>
-                    </td>
+          <Panel className="flex items-center gap-3 px-4 py-2.5">
+            <StatusDot on={!radarError} />
+            <div className="leading-tight">
+              <div className="text-xs font-semibold text-green-400">
+                {radarError ? "RADAR OFFLINE" : "LIVE SCANNING"}
+              </div>
+              <div className="hidden text-[11px] text-gray-500 sm:block">
+                Pump.fun, DEX Screener &amp; socials
+              </div>
+            </div>
+          </Panel>
 
-                    <td className="p-4">
-                      ${Number(token.priceUsd || 0).toFixed(8)}
-                    </td>
+          <div className="order-last w-full sm:order-none sm:ml-auto sm:w-80">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, symbol or address…"
+              className="w-full rounded-xl border border-purple-500/20 bg-[#0c0a18] px-4 py-2.5 text-sm text-white placeholder:text-gray-500 focus:border-purple-400/60 focus:outline-none"
+            />
+          </div>
+        </div>
 
-                    <td className="p-4">${formatNumber(token.marketCap)}</td>
-                    <td className="p-4">${formatNumber(token.liquidity)}</td>
-                    <td className="p-4">
-  {token.liquidityDropPercent === null ? (
-    <span className="text-gray-400">Insufficient history</span>
-  ) : (
-    <div className="flex flex-col gap-1">
-      <span
-        className={
-          token.liquidityDropPercent >= 30
-            ? "text-red-400 font-semibold"
-            : token.liquidityDropPercent >= 15
-            ? "text-yellow-400 font-semibold"
-            : "text-green-400"
-        }
-      >
-        {token.liquidityDropPercent.toFixed(2)}% drop
-      </span>
-      <span className="text-xs text-gray-400">
-        {token.liquidityDropPercent >= 30
-          ? "High risk"
-          : token.liquidityDropPercent >= 15
-          ? "Warning"
-          : "No significant drop"}
-      </span>
+        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px] 2xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="min-w-0 space-y-5">
+            {/* Stat cards */}
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <StatCard
+                label="Coins scanned"
+                value={formatCount(filter?.checked)}
+                sub="this refresh"
+              />
+              <StatCard
+                label="Passed money filter"
+                value={formatCount(filter?.passed)}
+                sub={
+                  filter && filter.checked > 0
+                    ? `${Math.round((filter.passed / filter.checked) * 100)}% of scanned`
+                    : ""
+                }
+              />
+              <StatCard
+                label="New launches today"
+                value={formatCount(stats?.launches24h)}
+                sub={
+                  stats?.launchesLastHour != null
+                    ? `${formatCount(stats.launchesLastHour)} in the last hour`
+                    : ""
+                }
+                live={pumpfunLive}
+              />
+              <StatCard
+                label={`High score (${HIGH_SCORE}+)`}
+                value={formatCount(highScoreCount)}
+                sub={
+                  stats?.alerts24h != null ? `${stats.alerts24h} alerts in 24h` : ""
+                }
+                accent
+              />
+            </div>
+
+            <section id="radar" className="scroll-mt-4">
+              <Opportunities
+                tokens={tokens}
+                loading={loading}
+                error={radarError}
+                filter={filter}
+                tab={tab}
+                onTab={setTab}
+                watchlist={watchlist}
+                onToggleWatch={toggleWatch}
+                onSelect={setSelected}
+                search={search}
+                autoRefresh={autoRefresh}
+                onAutoRefresh={setAutoRefresh}
+                onRefresh={refreshAll}
+              />
+            </section>
+
+            <section id="launches" className="scroll-mt-4">
+              <NewLaunches launches={launches} error={launchesError} />
+            </section>
+          </div>
+
+          <div className="space-y-5">
+            <MarketOverview stats={stats} />
+            <ScanningSources stats={stats} radarOk={!radarError && filter !== null} />
+            <section id="alerts" className="scroll-mt-4">
+              <RecentAlerts stats={stats} tokens={tokens} onSelect={setSelected} />
+            </section>
+          </div>
+        </div>
+      </main>
+
+      <MobileNav active={active} onNavigate={navigate} />
+
+      {selectedToken && (
+        <TokenDetail
+          token={selectedToken}
+          watched={watchlist.has(selectedToken.address)}
+          onToggleWatch={toggleWatch}
+          onClose={() => setSelected(null)}
+        />
+      )}
     </div>
-  )}
-</td>
-                    <td className="p-4">${formatNumber(token.volume1h ?? 0)}</td>
-
-                    <td
-                      className={`p-4 ${
-                        (token.change1h ?? 0) >= 0
-                          ? "text-green-400"
-                          : "text-red-400"
-                      }`}
-                    >
-                      {token.change1h ?? "–"}%
-                    </td>
-                    <td className="p-4">
-  {formatAge(token.ageMinutes)}
-</td>
-<td className="p-4">
-  <div className="flex gap-2 items-center">
-    {token.twitter && (
-      <a
-        href={token.twitter}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-blue-400 hover:underline"
-      >
-        X
-      </a>
-    )}
-
-    {token.telegram && (
-      <a
-        href={token.telegram}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-blue-400 hover:underline"
-      >
-        
-TG {token.telegramMembers != null
-  ? `(${token.telegramMembers.toLocaleString()} members)`
-  : ""}
-
-      </a>
-    )}
-
-    {token.website && (
-      <a
-        href={token.website}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-blue-400 hover:underline"
-      >
-        Web
-      </a>
-    )}
-
-    <span className="text-gray-400">
-      {token.socialScore}/100
-    </span>
-  </div>
-</td>
-
-                    <td className="p-4">
-                      <span
-                        className={`px-3 py-1 rounded-full font-bold ${
-                          token.score >= 75
-                            ? "bg-green-500 text-black"
-                            : token.score >= 50
-                            ? "bg-yellow-500 text-black"
-                            : "bg-red-500 text-black"
-                        }`}
-                      >
-                        {token.score}/100
-                      </span>
-                      {token.scoreBreakdown && (
-                        <div
-                          className="text-xs text-gray-500 mt-2"
-                          title="Money flow / Momentum / Safety / Social"
-                        >
-                          Money {token.scoreBreakdown.moneyFlow}/35 · Momentum{" "}
-                          {token.scoreBreakdown.momentum}/20 · Safety{" "}
-                          {token.scoreBreakdown.safety}/25 · Social{" "}
-                          {token.scoreBreakdown.social}/20
-                          {token.scoreBreakdown.penalty > 0 &&
-                            ` · -${token.scoreBreakdown.penalty}`}
-                        </div>
-                      )}
-                      {token.flags && token.flags.length > 0 && (
-                        <div className="flex flex-col gap-1 mt-2">
-                          {token.flags.map((flag) => (
-                            <span
-                              key={flag.text}
-                              className={`text-xs ${
-                                flag.level === "red"
-                                  ? "text-red-400"
-                                  : "text-yellow-400"
-                              }`}
-                            >
-                              ⚠ {flag.text}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </td>
-
-                    <td className="p-4">
-  <div className="flex flex-col gap-2">
-    <a
-      href={token.dexUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="text-blue-400 hover:underline"
-    >
-      View DEX
-    </a>
-    <button
-      type="button"
-      onClick={() =>
-        setSelectedChart(
-          selectedChart === token.address ? null : token.address
-        )
-      }
-      className="text-left text-purple-400 hover:text-purple-300"
-    >
-      {selectedChart === token.address ? "Hide Chart" : "View Chart"}
-    </button>
-  </div>
-</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        <section className="mt-12">
-          <h2 className="text-2xl font-semibold mb-1">New Launches</h2>
-          <p className="text-gray-400 text-sm mb-5">
-            Brand-new Pump.fun coins, caught the moment they are created.
-            &quot;New&quot; means still on Pump.fun&apos;s bonding curve;
-            &quot;Graduated&quot; means it has moved to a proper trading pool.
-          </p>
-
-          {launchesError && launches.length === 0 ? (
-            <div className="border border-gray-800 rounded-xl p-6 text-gray-400">
-              Launch list unavailable (check the Supabase &quot;launches&quot; table).
-            </div>
-          ) : launches.length === 0 ? (
-            <div className="border border-gray-800 rounded-xl p-6 text-gray-400">
-              No new launches spotted yet.
-            </div>
-          ) : (
-            <div className="overflow-x-auto border border-gray-800 rounded-xl">
-              <table className="w-full text-sm">
-                <thead className="bg-gray-900 text-gray-400">
-                  <tr>
-                    <th className="p-4 text-left">Coin</th>
-                    <th className="p-4 text-left">Age</th>
-                    <th className="p-4 text-left">Status</th>
-                    <th className="p-4 text-left">Market Cap</th>
-                    <th className="p-4 text-left">Liquidity</th>
-                    <th className="p-4 text-left">Socials</th>
-                    <th className="p-4 text-left">Links</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...launches]
-                    // Graduated coins first, then newest first.
-                    .sort((a, b) =>
-                      a.dexStatus !== b.dexStatus
-                        ? a.dexStatus === "GRADUATED" ? -1 : 1
-                        : a.ageSeconds - b.ageSeconds
-                    )
-                    .map((launch) => (
-                      <tr
-                        key={launch.mint}
-                        className="border-t border-gray-800 hover:bg-gray-950"
-                      >
-                        <td className="p-4">
-                          <div className="font-semibold">
-                            {launch.name || "New coin"}
-                          </div>
-                          <div className="text-gray-500 font-mono text-xs">
-                            {launch.symbol
-                              ? `$${launch.symbol}`
-                              : `${launch.mint.slice(0, 4)}…${launch.mint.slice(-4)}`}
-                          </div>
-                        </td>
-                        <td className="p-4">{launch.age}</td>
-                        <td className="p-4">
-                          <span
-                            className={`px-3 py-1 rounded-full text-xs font-bold ${
-                              launch.dexStatus === "GRADUATED"
-                                ? "bg-purple-500 text-white"
-                                : "bg-gray-700 text-gray-200"
-                            }`}
-                          >
-                            {launch.dexStatus === "GRADUATED" ? "Graduated" : "New"}
-                          </span>
-                        </td>
-                        <td className="p-4">
-                          {launch.marketCap
-                            ? `$${formatNumber(launch.marketCap)}`
-                            : "–"}
-                        </td>
-                        <td className="p-4">
-                          {launch.liquidity
-                            ? `$${formatNumber(launch.liquidity)}`
-                            : "–"}
-                        </td>
-                        <td className="p-4 text-gray-400">
-                          {launch.socialScore != null
-                            ? `${launch.socialScore}/100`
-                            : "–"}
-                        </td>
-                        <td className="p-4">
-                          <div className="flex gap-3">
-                            <a
-                              href={launch.tokenUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-blue-400 hover:underline"
-                            >
-                              Solscan
-                            </a>
-                            {launch.dexUrl && launch.dexUrl !== "#" && (
-                              <a
-                                href={launch.dexUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-blue-400 hover:underline"
-                              >
-                                DEX
-                              </a>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      </div>
-   {selectedChart && (
-  <div className="mt-8">
-    <LiquidityChart address={selectedChart} />
-  </div>
-)}
-    </main>
   );
 }
 
 function StatCard({
-  title,
+  label,
   value,
+  sub,
+  live = false,
+  accent = false,
 }: {
-  title: string;
+  label: string;
   value: string;
+  sub?: string;
+  live?: boolean;
+  accent?: boolean;
 }) {
   return (
-    <div className="bg-gray-950 border border-gray-800 rounded-xl p-5">
-      <div className="text-gray-500 text-sm">{title}</div>
-      <div className="text-2xl font-bold mt-2">{value}</div>
-    </div>
+    <Panel className={`p-4 ${accent ? "border-purple-400/30" : ""}`}>
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] uppercase tracking-wide text-gray-400">{label}</span>
+        {live && <StatusDot on />}
+      </div>
+      <div
+        className={`mt-1 text-2xl font-bold tabular-nums sm:text-3xl ${
+          accent ? "text-purple-300" : ""
+        }`}
+      >
+        {value}
+      </div>
+      {sub && <div className="mt-0.5 text-xs text-gray-500">{sub}</div>}
+    </Panel>
   );
-}
-
-function formatNumber(value: number) {
-  if (!value) return "0";
-
-  if (value >= 1_000_000) {
-    return `${(value / 1_000_000).toFixed(2)}M`;
-  }
-
-  if (value >= 1_000) {
-    return `${(value / 1_000).toFixed(1)}K`;
-  }
-
-  return value.toFixed(0);
-}
-function formatAge(minutes: number) {
-  if (!minutes) return "Unknown";
-
-  if (minutes < 60) {
-    return `${minutes}m`;
-  }
-
-  if (minutes < 1440) {
-    return `${Math.floor(minutes / 60)}h`;
-  }
-
-  return `${Math.floor(minutes / 1440)}d`;
 }

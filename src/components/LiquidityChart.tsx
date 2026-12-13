@@ -60,7 +60,7 @@ export default function LiquidityChart({ address }: { address: string }) {
   }));
 
   return (
-    <div className="rounded-xl border border-purple-800 bg-gray-950 p-5">
+    <div className="rounded-2xl border border-purple-500/15 bg-[#0c0a18]/90 p-4 sm:p-5">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <h3 className="font-semibold text-purple-300">Liquidity History</h3>
         <div className="flex gap-2">
@@ -71,7 +71,7 @@ export default function LiquidityChart({ address }: { address: string }) {
               className={`rounded px-3 py-1 text-sm ${
                 hours === range
                   ? "bg-purple-600 text-white"
-                  : "bg-gray-800 text-gray-300"
+                  : "bg-purple-500/10 text-gray-300"
               }`}
             >
               {range}H
@@ -92,7 +92,7 @@ export default function LiquidityChart({ address }: { address: string }) {
         <div className="h-64 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={chartData}>
-              <CartesianGrid stroke="#374151" strokeDasharray="3 3" />
+              <CartesianGrid stroke="rgba(168,85,247,0.12)" strokeDasharray="3 3" />
               <XAxis dataKey="time" stroke="#9CA3AF" />
               <YAxis
                 stroke="#9CA3AF"

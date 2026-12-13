@@ -41,6 +41,7 @@ type DexPair = {
   };
 
   info?: {
+    imageUrl?: string;
     websites?: {
       url?: string | null;
     }[];
@@ -195,6 +196,7 @@ export async function runRadar(): Promise<RadarResult> {
           symbol: main.baseToken?.symbol || "UNKNOWN",
           address: main.baseToken?.address || address,
           priceUsd: main.priceUsd || "0",
+          imageUrl: main.info?.imageUrl ?? null,
           marketCap,
           liquidity,
           volume1h: main.volume?.h1 || 0,
@@ -325,6 +327,9 @@ function scoreWithSocial(
     twitterFollowers: social.twitterFollowers,
     mentions24h: social.mentions24h,
     twitterAccountCreatedAt: social.twitterAccountCreatedAt,
+    twitterAccountAgeDays: social.twitterAccountCreatedAt
+      ? Math.floor((Date.now() - new Date(social.twitterAccountCreatedAt).getTime()) / 86_400_000)
+      : null,
     socialCheckedAt: social.checkedAt,
   };
 }

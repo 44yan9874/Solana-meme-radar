@@ -1,0 +1,111 @@
+"use client";
+
+import type { Stats, Token } from "./types";
+import { timeAgo } from "./format";
+import { Change, Panel, StatusDot } from "./ui";
+
+export function MarketOverview({ stats }: { stats: Stats | null }) {
+  return (
+    <Panel className="p-4">
+      <h3 className="font-semibold">Market Overview</h3>
+      <div className="mt-3 flex items-center gap-3">
+        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-[#9945FF] to-[#14F195] text-sm font-black text-black">
+          ◎
+        </div>
+        <div>
+          <div className="text-xs text-gray-400">Solana (SOL)</div>
+          <div className="flex items-baseline gap-2">
+            <span className="text-2xl font-bold tabular-nums">
+              {stats?.sol ? `$${stats.sol.priceUsd.toFixed(2)}` : "–"}
+            </span>
+            {stats?.sol && <Change value={stats.sol.change24h} className="text-sm" />}
+            {stats?.sol && <span className="text-xs text-gray-500">24h</span>}
+          </div>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+export function ScanningSources({ stats, radarOk }: { stats: Stats | null; radarOk: boolean }) {
+  const s = stats?.sources;
+  const rows = [
+    { name: "Pump.fun live feed", on: !!stats?.online.pumpfun, note: timeAgo(s?.pumpfun) },
+    { name: "DEX Screener", on: radarOk, note: radarOk ? "responding" : "no response" },
+    { name: "Liquidity tracker", on: !!stats?.online.liquidity, note: timeAgo(s?.liquidity) },
+    { name: "X / Twitter", on: !!stats?.online.x, note: s?.x ? `checked ${timeAgo(s.x)}` : "no checks yet" },
+    { name: "Telegram alerts", on: !!s?.telegram, note: s?.telegram ? `last ${timeAgo(s.telegram)}` : "no alerts yet" },
+  ];
+
+  return (
+    <Panel className="p-4">
+      <h3 className="font-semibold">Scanning Sources</h3>
+      <ul className="mt-3 space-y-2.5">
+        {rows.map((r) => (
+          <li key={r.name} className="flex items-center justify-between gap-2 text-sm">
+            <span className="text-gray-200">{r.name}</span>
+            <span className="flex items-center gap-2 text-xs">
+              <span className="text-gray-500">{r.note}</span>
+              <StatusDot on={r.on} />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+export function RecentAlerts({
+  stats,
+  tokens,
+  onSelect,
+}: {
+  stats: Stats | null;
+  tokens: Token[];
+  onSelect: (token: Token) => void;
+}) {
+  const alerts = stats?.recentAlerts ?? [];
+  return (
+    <Panel className="p-4">
+      <div className="flex items-center justify-between">
+        <h3 className="font-semibold">Recent Alerts</h3>
+        <span className="text-xs text-gray-500">
+          {stats?.alerts24h != null ? `${stats.alerts24h} in 24h` : ""}
+        </span>
+      </div>
+      {alerts.length === 0 ? (
+        <p className="mt-3 text-sm text-gray-500">
+          No alerts yet. You&apos;ll get a Telegram message when a coin scores 65+.
+        </p>
+      ) : (
+        <ul className="mt-3 space-y-3">
+          {alerts.map((a) => {
+            const live = tokens.find((t) => t.address === a.token_address);
+            return (
+              <li key={a.token_address}>
+                <button
+                  type="button"
+                  disabled={!live}
+                  onClick={() => live && onSelect(live)}
+                  className="flex w-full items-start gap-3 text-left disabled:cursor-default"
+                >
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-purple-600/20">
+                    🚨
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium">High score token</span>
+                    <span className="block truncate text-xs text-gray-400">
+                      {a.symbol || "Coin"} — score {a.score ?? "?"}
+                      {live ? " · on radar now" : ""}
+                    </span>
+                    <span className="block text-[11px] text-gray-600">{timeAgo(a.alerted_at)}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Panel>
+  );
+}

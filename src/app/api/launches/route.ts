@@ -36,6 +36,7 @@ type DexPair = {
   volume?: { h24?: number };
   priceChange?: { h24?: number };
   info?: {
+    imageUrl?: string;
     websites?: { url?: string | null }[];
     socials?: { type?: string | null; url?: string | null }[];
   };
@@ -114,6 +115,7 @@ export async function GET() {
         ? `https://solscan.io/tx/${row.signature}`
         : undefined,
       dexUrl: pair?.url,
+      imageUrl: pair?.info?.imageUrl ?? null,
     };
   });
 

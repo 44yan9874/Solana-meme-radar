@@ -1,0 +1,111 @@
+import { NextResponse } from "next/server";
+import { supabase } from "@/lib/supabase";
+
+// Counts, recent alerts and data-source health for the dashboard.
+// All numbers come from our own Supabase tables, plus the SOL price.
+
+export const dynamic = "force-dynamic";
+
+const SOL_MINT = "So11111111111111111111111111111111111111112";
+const HOUR = 60 * 60 * 1000;
+
+type SolPair = {
+  chainId?: string;
+  baseToken?: { address?: string };
+  priceUsd?: string;
+  priceChange?: { h24?: number };
+  liquidity?: { usd?: number };
+};
+
+async function latestTime(table: string, column: string, filter?: [string, string]) {
+  if (!supabase) return null;
+  let query = supabase.from(table).select(column).order(column, { ascending: false }).limit(1);
+  if (filter) query = query.not(filter[0], "is", filter[1]);
+  const { data } = await query.maybeSingle();
+  const row = data as Record<string, string> | null;
+  return row?.[column] ?? null;
+}
+
+async function countSince(table: string, column: string, sinceMs: number, status?: string) {
+  if (!supabase) return null;
+  let query = supabase
+    .from(table)
+    .select("*", { count: "exact", head: true })
+    .gte(column, new Date(Date.now() - sinceMs).toISOString());
+  if (status) query = query.eq("status", status);
+  const { count } = await query;
+  return count ?? null;
+}
+
+async function getSolPrice() {
+  try {
+    const response = await fetch(`https://api.dexscreener.com/tokens/v1/solana/${SOL_MINT}`, {
+      cache: "no-store",
+    });
+    if (!response.ok) return null;
+    const pairs = (await response.json()) as SolPair[];
+    const best = pairs
+      .filter((p) => p.chainId === "solana" && p.baseToken?.address === SOL_MINT && p.priceUsd)
+      .sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0))[0];
+    if (!best) return null;
+    return { priceUsd: Number(best.priceUsd), change24h: best.priceChange?.h24 ?? null };
+  } catch {
+    return null;
+  }
+}
+
+function isRecent(iso: string | null, minutes: number) {
+  return !!iso && Date.now() - new Date(iso).getTime() < minutes * 60_000;
+}
+
+export async function GET() {
+  if (!supabase) {
+    return NextResponse.json({ error: "Supabase not configured" }, { status: 500 });
+  }
+
+  const [
+    launchesLastHour,
+    launches24h,
+    graduated24h,
+    alerts24h,
+    alertsResult,
+    lastLaunch,
+    lastLiquidity,
+    lastXCheck,
+    sol,
+  ] = await Promise.all([
+    countSince("launches", "created_at", HOUR),
+    countSince("launches", "created_at", 24 * HOUR),
+    countSince("launches", "graduated_at", 24 * HOUR, "GRADUATED"),
+    countSince("radar_alerts", "alerted_at", 24 * HOUR),
+    supabase
+      .from("radar_alerts")
+      .select("token_address, symbol, score, alerted_at")
+      .order("alerted_at", { ascending: false })
+      .limit(6),
+    latestTime("launches", "created_at"),
+    latestTime("liquidity_snapshots", "recorded_at"),
+    latestTime("social_snapshots", "recorded_at", ["tier", "null"]),
+    getSolPrice(),
+  ]);
+
+  return NextResponse.json({
+    launchesLastHour,
+    launches24h,
+    graduated24h,
+    alerts24h,
+    recentAlerts: alertsResult.data ?? [],
+    sources: {
+      pumpfun: lastLaunch,
+      liquidity: lastLiquidity,
+      x: lastXCheck,
+      telegram: alertsResult.data?.[0]?.alerted_at ?? null,
+    },
+    online: {
+      pumpfun: isRecent(lastLaunch, 15),
+      liquidity: isRecent(lastLiquidity, 15),
+      x: isRecent(lastXCheck, 24 * 60),
+    },
+    sol,
+  });
+}
