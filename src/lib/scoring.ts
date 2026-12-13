@@ -27,6 +27,13 @@ export type ScoreInput = {
   twitterAccountCreatedAt: string | null;
   mentions24h: number | null;
   telegramMembers: number | null;
+  // Launch: % of supply bought in the launch block by wallets other than
+  // the creator (bundles), and by the creator.
+  bundlePct?: number | null;
+  creatorPct?: number | null;
+  // Latest trades: how many trades, from how many different wallets.
+  tradesSampled?: number | null;
+  tradeWallets?: number | null;
 };
 
 export type Flag = { text: string; level: "red" | "yellow" };
@@ -162,6 +169,38 @@ export function scoreCoin(c: ScoreInput): ScoreResult {
       text: `Liquidity down ${Math.round(drop)}% in 1h`,
       level: drop >= 30 ? "red" : "yellow",
     });
+  }
+
+  // Insiders at launch: the creator's buy plus wallets that bought in the
+  // very same block. In the coins checked so far, rugs had 40-50% here.
+  if (c.bundlePct != null || c.creatorPct != null) {
+    const creator = c.creatorPct ?? 0;
+    const insiders = (c.bundlePct ?? 0) + creator;
+    if (insiders >= 40) {
+      penalty += 20;
+      flags.push({ text: `Insiders bought ${Math.round(insiders)}% at launch`, level: "red" });
+    } else if (creator >= 20) {
+      penalty += 15;
+      flags.push({ text: `Creator bought ${Math.round(creator)}% at launch`, level: "red" });
+    } else if (insiders >= 25) {
+      penalty += 5;
+      flags.push({ text: `Insiders bought ${Math.round(insiders)}% at launch`, level: "yellow" });
+    }
+  }
+
+  // Bots: lots of trades from very few wallets.
+  if (c.tradesSampled && c.tradeWallets && c.tradesSampled >= 100) {
+    const perWallet = c.tradesSampled / c.tradeWallets;
+    if (perWallet >= 8) {
+      penalty += 10;
+      flags.push({
+        text: `Bot-like trading: ${c.tradesSampled} trades from ${c.tradeWallets} wallets`,
+        level: "red",
+      });
+    } else if (perWallet >= 5) {
+      penalty += 4;
+      flags.push({ text: "Few real buyers for the amount of trading", level: "yellow" });
+    }
   }
 
   let score = moneyFlow + momentum + safety + social - penalty;

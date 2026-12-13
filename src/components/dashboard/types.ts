@@ -29,6 +29,11 @@ export type Token = {
   dexUrl: string;
   liquidityDropPercent: number | null;
   top10HolderPercent?: number | null;
+  bundlePct?: number | null;
+  creatorPct?: number | null;
+  tradesSampled?: number | null;
+  tradeWallets?: number | null;
+  tradeMinutes?: number | null;
   twitter: string | null;
   twitterUsername?: string | null;
   telegram: string | null;

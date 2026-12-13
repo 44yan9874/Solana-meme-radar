@@ -25,6 +25,9 @@ type Row = {
   low_pct: string | number | null;
   liquidity_now: string | number | null;
   rugged: boolean;
+  hit_2x_at?: string | null;
+  hit_3x_at?: string | null;
+  hit_5x_at?: string | null;
 };
 
 const n = (v: unknown) => {
@@ -52,6 +55,10 @@ function summarise(rows: ReturnType<typeof clean>[]) {
     };
   };
   const peaks = rows.map((r) => r.peakPct).filter((v): v is number => v !== null);
+  // Only coins we've checked at least once can count towards hit rates.
+  const checked = rows.filter((r) => r.change1h !== null || r.peakPct !== null || r.rugged);
+  const hitShare = (key: "hit2xAt" | "hit3xAt" | "hit5xAt") =>
+    checked.length ? checked.filter((r) => r[key]).length / checked.length : null;
   return {
     coins: rows.length,
     after1h: window("change1h"),
@@ -61,6 +68,15 @@ function summarise(rows: ReturnType<typeof clean>[]) {
     // Reached +50% at some point after being spotted
     hit50Share: peaks.length ? peaks.filter((v) => v >= 50).length / peaks.length : null,
     rugShare: rows.length ? rows.filter((r) => r.rugged).length / rows.length : null,
+    hit2xShare: hitShare("hit2xAt"),
+    hit3xShare: hitShare("hit3xAt"),
+    hit5xShare: hitShare("hit5xAt"),
+    hit3xCount: checked.filter((r) => r.hit3xAt).length,
+    checkedCount: checked.length,
+    // Went 3x without rugging first is what we're after.
+    rugBefore3xShare: checked.length
+      ? checked.filter((r) => r.rugged && !r.hit3xAt).length / checked.length
+      : null,
   };
 }
 
@@ -82,6 +98,13 @@ function clean(r: Row) {
     lowPct: n(r.low_pct),
     liquidityNow: n(r.liquidity_now),
     rugged: r.rugged,
+    hit2xAt: r.hit_2x_at ?? null,
+    hit3xAt: r.hit_3x_at ?? null,
+    hit5xAt: r.hit_5x_at ?? null,
+    // minutes from being spotted to reaching 3x
+    minutesTo3x: r.hit_3x_at
+      ? Math.round((Date.parse(r.hit_3x_at) - Date.parse(r.first_seen_at)) / 60_000)
+      : null,
   };
 }
 

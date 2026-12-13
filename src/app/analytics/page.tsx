@@ -16,6 +16,11 @@ type Summary = {
   medianPeak: number | null;
   hit50Share: number | null;
   rugShare: number | null;
+  hit2xShare?: number | null;
+  hit3xShare?: number | null;
+  hit5xShare?: number | null;
+  hit3xCount?: number;
+  checkedCount?: number;
 };
 type ResultRow = {
   address: string;
@@ -32,6 +37,10 @@ type ResultRow = {
   peakPct: number | null;
   lowPct: number | null;
   rugged: boolean;
+  hit2xAt?: string | null;
+  hit3xAt?: string | null;
+  hit5xAt?: string | null;
+  minutesTo3x?: number | null;
 };
 type Results = {
   days: number;
@@ -149,11 +158,16 @@ export default function AnalyticsPage() {
           <>
             {/* Headline numbers */}
             <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-              <Stat label="Coins tracked" value={String(data.overall.coins)} />
+              <Stat
+                label="Hit 3x (the goal)"
+                value={share(data.overall.hit3xShare ?? null)}
+                sub={`${data.overall.hit3xCount ?? 0} of ${data.overall.checkedCount ?? 0} checked`}
+                good
+              />
+              <Stat label="Hit 2x" value={share(data.overall.hit2xShare ?? null)} />
               <Stat label="Up after 1h" value={share(data.overall.after1h.upShare)} sub={`of ${data.overall.after1h.count} checked`} />
-              <Stat label="Up after 6h" value={share(data.overall.after6h.upShare)} sub={`of ${data.overall.after6h.count} checked`} />
               <Stat label="Up after 24h" value={share(data.overall.after24h.upShare)} sub={`of ${data.overall.after24h.count} checked`} />
-              <Stat label="Hit +50% at some point" value={share(data.overall.hit50Share)} />
+              <Stat label="Coins tracked" value={String(data.overall.coins)} />
               <Stat label="Rugged" value={share(data.overall.rugShare)} bad />
             </div>
 
@@ -163,8 +177,9 @@ export default function AnalyticsPage() {
                 {source === "early" ? "By early score" : "By score when first spotted"}
               </h2>
               <p className="mt-1 text-xs text-gray-500">
-                If the score works, higher rows should show more coins up and fewer rugs. Small
-                numbers of coins can mislead — wait for at least 20–30 per row.
+                The goal is the &quot;Hit 3x&quot; column: if the score works, higher rows should
+                hit 3x more often and rug less. Small numbers can mislead — wait for at least 20–30
+                coins per row.
               </p>
               <table className="mt-3 w-full whitespace-nowrap text-sm">
                 <thead className="text-[11px] uppercase tracking-wide text-gray-500">
@@ -177,7 +192,8 @@ export default function AnalyticsPage() {
                     <th className="px-2 py-2 text-right font-medium">Median 6h</th>
                     <th className="px-2 py-2 text-right font-medium">Up 24h</th>
                     <th className="px-2 py-2 text-right font-medium">Median 24h</th>
-                    <th className="px-2 py-2 text-right font-medium">Hit +50%</th>
+                    <th className="px-2 py-2 text-right font-medium">Hit 2x</th>
+                    <th className="px-2 py-2 text-right font-medium text-green-300">Hit 3x</th>
                     <th className="px-2 py-2 text-right font-medium">Rugged</th>
                   </tr>
                 </thead>
@@ -198,7 +214,8 @@ export default function AnalyticsPage() {
                       <td className={`px-2 py-2.5 text-right tabular-nums ${tone(b.after6h.median)}`}>{change(b.after6h.median)}</td>
                       <td className="px-2 py-2.5 text-right tabular-nums">{share(b.after24h.upShare)}</td>
                       <td className={`px-2 py-2.5 text-right tabular-nums ${tone(b.after24h.median)}`}>{change(b.after24h.median)}</td>
-                      <td className="px-2 py-2.5 text-right tabular-nums">{share(b.hit50Share)}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{share(b.hit2xShare ?? null)}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums text-green-300">{share(b.hit3xShare ?? null)}</td>
                       <td className="px-2 py-2.5 text-right tabular-nums text-red-300">{share(b.rugShare)}</td>
                     </tr>
                   ))}
@@ -233,6 +250,7 @@ export default function AnalyticsPage() {
                       <th className="px-2 py-2 text-right font-medium">24h</th>
                       <th className="px-2 py-2 text-right font-medium">Best</th>
                       <th className="px-2 py-2 text-right font-medium">Worst</th>
+                      <th className="px-2 py-2 text-left font-medium">Multiple</th>
                       <th className="px-2 py-2 text-left font-medium"></th>
                     </tr>
                   </thead>
@@ -270,6 +288,17 @@ export default function AnalyticsPage() {
                         <td className={`px-2 py-2.5 text-right tabular-nums ${tone(r.peakPct)}`}>{change(r.peakPct)}</td>
                         <td className={`px-2 py-2.5 text-right tabular-nums ${tone(r.lowPct)}`}>{change(r.lowPct)}</td>
                         <td className="px-2 py-2.5">
+                          {r.hit5xAt ? (
+                            <span className="rounded bg-green-500/20 px-2 py-0.5 text-xs font-bold text-green-300">5x</span>
+                          ) : r.hit3xAt ? (
+                            <span className="rounded bg-green-500/20 px-2 py-0.5 text-xs font-bold text-green-300">
+                              3x{r.minutesTo3x != null ? ` in ${r.minutesTo3x < 60 ? `${r.minutesTo3x}m` : `${Math.round(r.minutesTo3x / 60)}h`}` : ""}
+                            </span>
+                          ) : r.hit2xAt ? (
+                            <span className="rounded bg-green-500/10 px-2 py-0.5 text-xs text-green-300/80">2x</span>
+                          ) : null}
+                        </td>
+                        <td className="px-2 py-2.5">
                           {r.rugged ? (
                             <span className="rounded border border-red-500/40 bg-red-500/10 px-2 py-0.5 text-xs text-red-300">
                               Rugged
@@ -296,11 +325,25 @@ export default function AnalyticsPage() {
   );
 }
 
-function Stat({ label, value, sub, bad = false }: { label: string; value: string; sub?: string; bad?: boolean }) {
+function Stat({
+  label,
+  value,
+  sub,
+  bad = false,
+  good = false,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  bad?: boolean;
+  good?: boolean;
+}) {
   return (
-    <Panel className="p-4">
+    <Panel className={`p-4 ${good ? "border-green-500/30" : ""}`}>
       <div className="text-[11px] uppercase tracking-wide text-gray-400">{label}</div>
-      <div className={`mt-1 text-2xl font-bold tabular-nums ${bad ? "text-red-300" : ""}`}>{value}</div>
+      <div className={`mt-1 text-2xl font-bold tabular-nums ${bad ? "text-red-300" : good ? "text-green-300" : ""}`}>
+        {value}
+      </div>
       {sub && <div className="text-xs text-gray-500">{sub}</div>}
     </Panel>
   );

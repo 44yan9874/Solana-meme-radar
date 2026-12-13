@@ -11,6 +11,8 @@ import { recordLiquiditySnapshot, getLiquidityDropPercent } from "@/lib/liquidit
 import { supabase } from "@/lib/supabase";
 import { getTop10HolderPercent } from "@/lib/holders";
 import { isOffensiveName } from "@/lib/nameFilter";
+import { analyseLaunch } from "@/lib/launchAnalysis";
+import { getTradeStats } from "@/lib/geckoterminal";
 import {
   checkMarket,
   checkSafety,
@@ -183,6 +185,12 @@ export async function runRadar(): Promise<RadarResult> {
 
         await recordLiquiditySnapshot(address, liquidity);
 
+        // Launch insiders (cached per coin) and real buyers vs bots.
+        const [launch, trades] = await Promise.all([
+          analyseLaunch(supabase, address),
+          main.pairAddress ? getTradeStats(main.pairAddress) : Promise.resolve(null),
+        ]);
+
         const socialLinks = extractSocialLinks(main);
         const twitterUsername = extractTwitterUsername(socialLinks.twitter);
         const social = await getSocialMetrics(
@@ -204,6 +212,10 @@ export async function runRadar(): Promise<RadarResult> {
           marketCap,
           liquidity,
           volume1h: main.volume?.h1 || 0,
+          buys1h: main.txns?.h1?.buys ?? null,
+          sells1h: main.txns?.h1?.sells ?? null,
+          buys5m: main.txns?.m5?.buys ?? null,
+          sells5m: main.txns?.m5?.sells ?? null,
           volume24h,
           change1h: main.priceChange?.h1 ?? null,
           change24h,
@@ -218,7 +230,18 @@ export async function runRadar(): Promise<RadarResult> {
           twitterUsername,
           telegram: socialLinks.telegram,
           website: socialLinks.website,
-          ...scoreWithSocial(main, ageMinutes, liquidityDropPercent, top10HolderPercent, socialLinks, social),
+          bundlePct: launch?.complete ? launch.bundlePct : null,
+          creatorPct: launch?.complete ? launch.creatorPct : null,
+          tradesSampled: trades?.trades ?? null,
+          tradeWallets: trades?.wallets ?? null,
+          tradeBuyers: trades?.buyers ?? null,
+          tradeMinutes: trades?.minutes ?? null,
+          ...scoreWithSocial(main, ageMinutes, liquidityDropPercent, top10HolderPercent, socialLinks, social, {
+            bundlePct: launch?.complete ? launch.bundlePct : null,
+            creatorPct: launch?.complete ? launch.creatorPct : null,
+            tradesSampled: trades?.trades ?? null,
+            tradeWallets: trades?.wallets ?? null,
+          }),
           // Kept for the second pass below.
           _main: main,
           _socialLinks: socialLinks,
@@ -250,7 +273,13 @@ export async function runRadar(): Promise<RadarResult> {
             token.liquidityDropPercent as number | null,
             token.top10HolderPercent as number | null,
             links,
-            social
+            social,
+            {
+              bundlePct: token.bundlePct as number | null,
+              creatorPct: token.creatorPct as number | null,
+              tradesSampled: token.tradesSampled as number | null,
+              tradeWallets: token.tradeWallets as number | null,
+            }
           )
         );
       })
@@ -298,9 +327,16 @@ function scoreWithSocial(
   liquidityDropPercent: number | null,
   top10HolderPercent: number | null,
   socialLinks: ReturnType<typeof extractSocialLinks>,
-  social: Awaited<ReturnType<typeof getSocialMetrics>>
+  social: Awaited<ReturnType<typeof getSocialMetrics>>,
+  extra: {
+    bundlePct: number | null;
+    creatorPct: number | null;
+    tradesSampled: number | null;
+    tradeWallets: number | null;
+  }
 ) {
   const result = scoreCoin({
+    ...extra,
     ageMinutes,
     marketCap: pair.marketCap || pair.fdv || 0,
     liquidity: pair.liquidity?.usd || 0,

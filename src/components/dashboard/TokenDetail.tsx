@@ -219,6 +219,25 @@ export function TokenDetail({
                 bad={(token.top10HolderPercent ?? 0) > 35}
               />
               <Row
+                label="Bought at launch (insiders)"
+                value={
+                  token.bundlePct == null && token.creatorPct == null
+                    ? "Not checked"
+                    : `${((token.bundlePct ?? 0) + (token.creatorPct ?? 0)).toFixed(1)}%` +
+                      (token.creatorPct ? ` (creator ${token.creatorPct}%)` : "")
+                }
+                bad={(token.bundlePct ?? 0) + (token.creatorPct ?? 0) >= 40 || (token.creatorPct ?? 0) >= 20}
+              />
+              <Row
+                label="Trades per wallet"
+                value={
+                  token.tradesSampled && token.tradeWallets
+                    ? `${(token.tradesSampled / token.tradeWallets).toFixed(1)} (${token.tradeWallets} wallets)`
+                    : "–"
+                }
+                bad={!!token.tradesSampled && !!token.tradeWallets && token.tradesSampled / token.tradeWallets >= 8}
+              />
+              <Row
                 label="Pool vs market cap"
                 value={
                   token.marketCap > 0
