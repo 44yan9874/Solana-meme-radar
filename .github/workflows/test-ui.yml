@@ -9,7 +9,6 @@ jobs:
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,4 +16,12 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: npx tsx scripts/tmp-early-test.ts
+      - run: npm run build
+      - name: Winners API
+        run: |
+          npx next start -p 3000 > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -s localhost:3000 >/dev/null && break; sleep 1; done
+          curl -s -o /dev/null -w "PAGE /winners %{http_code}\n" localhost:3000/winners
+          curl -s localhost:3000/api/winners > w.json
+          node -e 'const d=require("./w.json");console.log("STATS",JSON.stringify(d.stats));for(const w of d.winners)console.log("WIN",w.kind,w.symbol,"best",w.bestMultiple,"mins",w.minutesToPeak,"mc",Math.round(w.marketCapAtAlert||0),"now",w.nowMultiple,w.rugged?"RUGGED":"")'
+          echo "JSONB64 $(base64 -w0 w.json)"

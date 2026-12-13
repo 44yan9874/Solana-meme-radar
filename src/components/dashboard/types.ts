@@ -6,6 +6,7 @@ export type ScoreBreakdown = {
   safety: number;
   social: number;
   penalty: number;
+  room?: number;
 };
 
 export type Token = {

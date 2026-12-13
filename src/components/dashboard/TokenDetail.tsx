@@ -140,6 +140,15 @@ export function TokenDetail({
                 <Bar label="Momentum" value={b.momentum} max={20} />
                 <Bar label="Safety" value={b.safety} max={25} />
                 <Bar label="Social" value={b.social} max={20} />
+                {!!b.room && (
+                  <div className={`flex justify-between text-xs ${b.room > 0 ? "text-green-300" : "text-yellow-300"}`}>
+                    <span>Room to grow</span>
+                    <span>
+                      {b.room > 0 ? "+" : "−"}
+                      {Math.abs(b.room)}
+                    </span>
+                  </div>
+                )}
                 {b.penalty > 0 && (
                   <div className="flex justify-between text-xs text-red-300">
                     <span>Penalties</span>
