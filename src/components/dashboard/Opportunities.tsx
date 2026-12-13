@@ -8,6 +8,9 @@ import { Change, Panel, RiskBadge, ScoreBadge, TokenAvatar } from "./ui";
 export type Tab = "all" | "new" | "high" | "watchlist" | "risks";
 
 export const HIGH_SCORE = 65;
+// Coins scoring below this aren't shown on the Live Radar (they're still
+// tracked on the Analytics page, so the score can be checked).
+export const MIN_SHOWN_SCORE = 60;
 
 export function filterTokens(tokens: Token[], tab: Tab, watchlist: Set<string>, search: string) {
   const q = search.trim().toLowerCase();
@@ -35,6 +38,7 @@ export function Opportunities({
   autoRefresh,
   onAutoRefresh,
   onRefresh,
+  lowScoreHidden = 0,
 }: {
   tokens: Token[];
   loading: boolean;
@@ -49,6 +53,7 @@ export function Opportunities({
   autoRefresh: boolean;
   onAutoRefresh: (on: boolean) => void;
   onRefresh: () => void;
+  lowScoreHidden?: number;
 }) {
   const counts: Record<Tab, number> = {
     all: filterTokens(tokens, "all", watchlist, search).length,
@@ -111,6 +116,9 @@ export function Opportunities({
         <p className="mt-2 text-xs text-gray-500">
           Money filter: <span className="text-gray-300">{filter.passed}</span> of{" "}
           {filter.checked} coins passed{dropped && <> · dropped: {dropped}</>}
+          {lowScoreHidden > 0 && (
+            <> · {lowScoreHidden} scoring under {MIN_SHOWN_SCORE} hidden</>
+          )}
         </p>
       )}
 
@@ -141,7 +149,7 @@ export function Opportunities({
             tab === "watchlist"
               ? "Star a coin to add it to your watchlist."
               : tokens.length === 0
-                ? "No coins are passing the money filter right now."
+                ? `No coins scoring ${MIN_SHOWN_SCORE}+ right now.`
                 : "No coins in this view right now."
           }
         />

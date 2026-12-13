@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Logo, MobileNav, Sidebar, type NavTarget } from "@/components/dashboard/Sidebar";
-import { HIGH_SCORE, Opportunities, type Tab } from "@/components/dashboard/Opportunities";
+import { HIGH_SCORE, MIN_SHOWN_SCORE, Opportunities, type Tab } from "@/components/dashboard/Opportunities";
 import { TokenDetail } from "@/components/dashboard/TokenDetail";
 import { MarketOverview, RecentAlerts, ScanningSources } from "@/components/dashboard/SidePanels";
 import { NewLaunches } from "@/components/dashboard/NewLaunches";
@@ -107,10 +107,13 @@ export default function Home() {
   }
 
   // Coins with slurs in their names are hidden unless the user opts in.
-  const visibleTokens = showAllNames ? tokens : tokens.filter((t) => !t.offensiveName);
+  const nameFiltered = showAllNames ? tokens : tokens.filter((t) => !t.offensiveName);
+  // Only coins scoring 60+ are shown on the radar.
+  const visibleTokens = nameFiltered.filter((t) => t.score >= MIN_SHOWN_SCORE);
+  const lowScoreHidden = nameFiltered.length - visibleTokens.length;
   const visibleLaunches = showAllNames ? launches : launches.filter((l) => !l.offensiveName);
   const hiddenNames =
-    tokens.length - visibleTokens.length + (launches.length - visibleLaunches.length);
+    tokens.length - nameFiltered.length + (launches.length - visibleLaunches.length);
 
   const highScoreCount = visibleTokens.filter((t) => t.score >= HIGH_SCORE).length;
   const pumpfunLive = !!stats?.online?.pumpfun;
@@ -222,6 +225,7 @@ export default function Home() {
                 autoRefresh={autoRefresh}
                 onAutoRefresh={setAutoRefresh}
                 onRefresh={refreshAll}
+                lowScoreHidden={lowScoreHidden}
               />
             </section>
 

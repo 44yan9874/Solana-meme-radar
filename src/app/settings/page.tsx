@@ -122,6 +122,7 @@ export default function SettingsPage() {
               <Rule label="No socials at all" value="capped at 45" />
               <Rule label="Old X account" value="−15" />
               <Rule label="Pool dropping" value="−5 to −30" />
+              <Rule label="Shown on the radar" value="60 and above" />
             </Rules>
             <Rules title="Alerts & costs">
               <Rule label="Telegram alert at score" value={`${ALERT_SCORE}+`} />
