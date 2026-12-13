@@ -1,0 +1,28 @@
+name: Test build (temporary)
+on:
+  push:
+    branches: [claude-test-results]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Call the APIs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          npx next start -p 3000 > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -s localhost:3000 >/dev/null && break; sleep 1; done
+          curl -s -o /dev/null -w "PAGE / %{http_code}\n" localhost:3000/
+          curl -s -o /dev/null -w "PAGE /analytics %{http_code}\n" localhost:3000/analytics
+          curl -s localhost:3000/api/results | head -c 200; echo
+          curl -s localhost:3000/api/launches | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const d=JSON.parse(s);console.log("LAUNCHES shown",d.count,"checked",d.checked,"hidden",JSON.stringify(d.hidden));for(const l of d.launches.slice(0,10))console.log("L",l.dexStatus,l.symbol,l.name,"mc",Math.round(l.marketCap||0),"vol1h",Math.round(l.volume1h||0),"copies",l.copies)})'
+          tail -5 server.log
