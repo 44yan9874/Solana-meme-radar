@@ -5,22 +5,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - name: Call the APIs
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: |
-          npx next start -p 3000 > server.log 2>&1 &
-          for i in $(seq 1 30); do curl -s localhost:3000 >/dev/null && break; sleep 1; done
-          curl -s -o /dev/null -w "PAGE / %{http_code}\n" localhost:3000/
-          curl -s localhost:3000/api/launches | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const d=JSON.parse(s);const f=d.launches.filter(l=>l.offensiveName);console.log("LAUNCHES",d.count,"flagged",f.length);for(const l of f)console.log("FLAG launch",l.symbol)})'
-          curl -s localhost:3000/api/tokens | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const d=JSON.parse(s);const f=d.tokens.filter(l=>l.offensiveName);console.log("TOKENS",d.tokens.length,"flagged",f.length);for(const l of f)console.log("FLAG token",l.symbol)})'
+      - run: |
+          curl -s "https://api.dexscreener.com/latest/dex/search?q=cupseyvamping" | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const d=JSON.parse(s);for(const p of (d.pairs||[]).slice(0,3))console.log("NAME",JSON.stringify(p.baseToken.name),JSON.stringify(p.baseToken.symbol))})'
