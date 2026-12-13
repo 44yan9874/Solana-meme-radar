@@ -18,3 +18,4 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+          DEBUG_LAUNCH: "1"

@@ -48,7 +48,10 @@ async function rpc<T>(apiKey: string, method: string, params: unknown[]): Promis
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     cache: "no-store",
   });
-  if (!response.ok) return null;
+  if (!response.ok) {
+    console.error(`Helius ${method} failed: ${response.status}`);
+    return null;
+  }
   const data = (await response.json()) as { result?: T; error?: { message?: string } };
   if (data.error) throw new Error(data.error.message || method);
   return data.result ?? null;
@@ -149,13 +152,20 @@ export async function analyseLaunchUncached(mint: string): Promise<LaunchAnalysi
   };
 
   const sigs = await oldestSignatures(apiKey, mint);
-  if (!sigs || sigs.length === 0) return empty;
+  if (!sigs) {
+    if (process.env.DEBUG_LAUNCH) console.log("debug: more than", MAX_PAGES * 1000, "trades, skipped");
+    return empty;
+  }
+  if (sigs.length === 0) return empty;
 
   const first = sigs.filter((s) => !s.err).slice(0, FIRST_TRADES);
   const [parsed, supply] = await Promise.all([
     parse(apiKey, first.map((s) => s.signature)),
     totalSupply(apiKey, mint),
   ]);
+  if (process.env.DEBUG_LAUNCH) {
+    console.log(`debug: ${sigs.length} oldest sigs, ${first.length} ok, ${parsed.length} parsed, supply ${supply}`);
+  }
   if (!parsed.length || !supply) return empty;
 
   parsed.sort((a, b) => a.slot - b.slot);
