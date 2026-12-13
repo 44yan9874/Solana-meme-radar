@@ -104,6 +104,12 @@ async function main() {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
+  // Shows which keys are set (never their values), to make setup easy to check.
+  console.log(
+    `Keys: Helius ${process.env.HELIUS_API_KEY ? "yes" : "NO"}, ` +
+      `SocialData ${process.env.SOCIALDATA_API_KEY ? "yes" : "NO"}`
+  );
+
   const radar = await runRadar();
   console.log(
     `Radar: ${radar.filter.passed} of ${radar.filter.checked} passed the money filter`
