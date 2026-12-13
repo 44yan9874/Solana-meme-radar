@@ -1,0 +1,27 @@
+name: Test build (temporary)
+on:
+  push:
+    branches: [claude-test-pages]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Call the APIs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          npx next start -p 3000 > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -s localhost:3000 >/dev/null && break; sleep 1; done
+          for p in / /analytics /liquidity /social /settings; do curl -s -o /dev/null -w "PAGE $p %{http_code}\n" localhost:3000$p; done
+          curl -s localhost:3000/api/liquidity-tracker | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const d=JSON.parse(s);const c=d.coins||[];console.log("LIQ coins",c.length,"snapshots",d.snapshots,"err",d.error||"");for(const x of c.sort((a,b)=>(a.change1h??0)-(b.change1h??0)).slice(0,5))console.log("LIQ",x.symbol,Math.round(x.liquidityNow),"1h",x.change1h,"6h",x.change6h,"trend",x.trend.length)})'
+          curl -s localhost:3000/api/social | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const d=JSON.parse(s);const c=d.coins||[];console.log("SOC coins",c.length,"err",d.error||"");for(const x of c.slice(0,6))console.log("SOC",x.symbol,"@"+x.twitterUsername,"fol",x.followers,"growth",x.followersGrowth,"ment",x.mentions24h,"age",x.accountAgeDays,"tg",x.telegramMembers)})'
+          curl -s localhost:3000/api/results | head -c 300; echo
