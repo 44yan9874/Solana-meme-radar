@@ -1,0 +1,33 @@
+name: Test build (temporary)
+on:
+  push:
+    branches: [claude-test-charts]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Call the APIs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          npx next start -p 3000 > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -s localhost:3000 >/dev/null && break; sleep 1; done
+          curl -s -o /dev/null -w "PAGE %{http_code}\n" localhost:3000/
+          curl -s localhost:3000/api/tokens > t.json
+          POOL=$(node -e 'const d=require("./t.json");const t=(d.tokens||[])[0];console.log(t?t.pairAddress:"")')
+          echo "POOL $POOL"
+          curl -s "localhost:3000/api/chart?pool=$POOL&tf=5m" | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const d=JSON.parse(s);const c=d.candles||[];console.log("CANDLES",c.length,JSON.stringify(c[c.length-1]||d))})'
+          curl -s "localhost:3000/api/trades?pool=$POOL" | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const d=JSON.parse(s);const t=d.trades||[];console.log("TRADES",t.length,JSON.stringify(t[0]||d))})'
+          curl -s localhost:3000/api/stats | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const d=JSON.parse(s);console.log("STATS sol",JSON.stringify(d.sol),"hist",JSON.stringify(d.history))})'
+          SOLPOOL=$(curl -s localhost:3000/api/stats | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{console.log((JSON.parse(s).sol||{}).pool||"")})')
+          curl -s "localhost:3000/api/chart?pool=$SOLPOOL&tf=1h&limit=24" | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const c=JSON.parse(s).candles||[];console.log("SOLCANDLES",c.length,c.length?c[c.length-1].close:"")})'
+          tail -15 server.log
