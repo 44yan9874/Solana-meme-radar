@@ -1,0 +1,232 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+// Looks at a coin's very first trades to spot:
+//  - BUNDLES: wallets (other than the creator) that bought in the same
+//    block as the launch. Usually the creator's own wallets, set up to dump.
+//  - SNIPERS: wallets that bought within the first few blocks (~1-2 s).
+//  - EARLY BUYERS: the first real buyers, kept for the smart-money list.
+//
+// A coin's launch never changes, so each coin is analysed once and the
+// answer saved in the Supabase "coin_checks" table.
+//
+// Uses Helius: getSignaturesForAddress (paging back to the first trade)
+// and the Parse Transactions API (up to 100 trades per call).
+
+export type LaunchAnalysis = {
+  complete: boolean; // false if we couldn't reach the coin's first trade
+  creator: string | null;
+  creationSlot: number | null;
+  bundlePct: number | null; // % of supply bought in the launch block (not creator)
+  sniperPct: number | null; // % bought within the first 3 blocks (not creator)
+  creatorPct: number | null; // % the creator bought at launch
+  bundleWallets: number;
+  sniperWallets: number;
+  earlyBuyers: string[]; // first real buyers (not creator, not bundle)
+};
+
+const MAX_PAGES = 10; // 10,000 trades back; busier coins are skipped
+const FIRST_TRADES = 100;
+const SNIPE_SLOTS = 3;
+
+type Parsed = {
+  signature: string;
+  slot: number;
+  feePayer?: string;
+  transactionError?: unknown;
+  tokenTransfers?: { fromUserAccount?: string; toUserAccount?: string; mint?: string; tokenAmount?: number }[];
+};
+
+function heliusRpc(apiKey: string) {
+  return `https://mainnet.helius-rpc.com/?api-key=${apiKey}`;
+}
+
+async function rpc<T>(apiKey: string, method: string, params: unknown[]): Promise<T | null> {
+  const response = await fetch(heliusRpc(apiKey), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    cache: "no-store",
+  });
+  if (!response.ok) return null;
+  const data = (await response.json()) as { result?: T; error?: { message?: string } };
+  if (data.error) throw new Error(data.error.message || method);
+  return data.result ?? null;
+}
+
+// Page back through the coin's history to its oldest trades.
+async function oldestSignatures(apiKey: string, mint: string) {
+  let before: string | undefined;
+  let last: { signature: string; slot: number; err: unknown }[] = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const result = await rpc<{ signature: string; slot: number; err: unknown }[]>(
+      apiKey,
+      "getSignaturesForAddress",
+      [mint, { limit: 1000, ...(before ? { before } : {}) }]
+    );
+    const list = result ?? [];
+    if (list.length < 1000) {
+      // Reached the start. Keep the tail of the previous page too, in case
+      // this page is short.
+      const combined = [...last.slice(-FIRST_TRADES), ...list];
+      return combined.reverse(); // oldest first
+    }
+    last = list;
+    before = list[list.length - 1].signature;
+  }
+  return null; // too busy to reach the start
+}
+
+async function parse(apiKey: string, signatures: string[]): Promise<Parsed[]> {
+  const response = await fetch(`https://mainnet.helius-rpc.com/v0/transactions/?api-key=${apiKey}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ transactions: signatures.slice(0, 100) }),
+    cache: "no-store",
+  });
+  if (!response.ok) return [];
+  const data = (await response.json()) as Parsed[];
+  return Array.isArray(data) ? data : [];
+}
+
+async function totalSupply(apiKey: string, mint: string) {
+  const result = await rpc<{ value?: { uiAmount?: number } }>(apiKey, "getTokenSupply", [mint]);
+  return result?.value?.uiAmount ?? null;
+}
+
+export async function analyseLaunchUncached(mint: string): Promise<LaunchAnalysis | null> {
+  const apiKey = process.env.HELIUS_API_KEY;
+  if (!apiKey) return null;
+
+  const empty: LaunchAnalysis = {
+    complete: false,
+    creator: null,
+    creationSlot: null,
+    bundlePct: null,
+    sniperPct: null,
+    creatorPct: null,
+    bundleWallets: 0,
+    sniperWallets: 0,
+    earlyBuyers: [],
+  };
+
+  const sigs = await oldestSignatures(apiKey, mint);
+  if (!sigs || sigs.length === 0) return empty;
+
+  const first = sigs.filter((s) => !s.err).slice(0, FIRST_TRADES);
+  const [parsed, supply] = await Promise.all([
+    parse(apiKey, first.map((s) => s.signature)),
+    totalSupply(apiKey, mint),
+  ]);
+  if (!parsed.length || !supply) return empty;
+
+  parsed.sort((a, b) => a.slot - b.slot);
+  const creation = parsed[0];
+  const creator = creation.feePayer ?? null;
+  const creationSlot = creation.slot;
+
+  // Pools (e.g. Pump.fun's bonding curve) hand tokens out to many buyers
+  // and receive the whole supply at launch: they're not buyers.
+  const sends = new Map<string, number>();
+  const received = new Map<string, number>();
+  for (const tx of parsed) {
+    for (const t of tx.tokenTransfers ?? []) {
+      if (t.mint !== mint) continue;
+      if (t.fromUserAccount) sends.set(t.fromUserAccount, (sends.get(t.fromUserAccount) ?? 0) + 1);
+      if (t.toUserAccount) received.set(t.toUserAccount, (received.get(t.toUserAccount) ?? 0) + (t.tokenAmount ?? 0));
+    }
+  }
+  const pools = new Set<string>();
+  for (const [account, n] of sends) if (n >= 3) pools.add(account);
+  for (const [account, amount] of received) if (amount > supply * 0.5) pools.add(account);
+
+  // Tokens received per wallet, and the block they first bought in.
+  const bought = new Map<string, { amount: number; slot: number }>();
+  for (const tx of parsed) {
+    if (tx.transactionError) continue;
+    for (const t of tx.tokenTransfers ?? []) {
+      if (t.mint !== mint || !t.toUserAccount || !t.tokenAmount) continue;
+      // Only tokens coming out of a pool count as buys (not transfers
+      // between people, and not sells going back into the pool).
+      if (pools.has(t.toUserAccount) || !t.fromUserAccount || !pools.has(t.fromUserAccount)) continue;
+      const wallet = t.toUserAccount;
+      const prev = bought.get(wallet);
+      bought.set(wallet, {
+        amount: (prev?.amount ?? 0) + t.tokenAmount,
+        slot: Math.min(prev?.slot ?? Infinity, tx.slot),
+      });
+    }
+  }
+
+  let bundle = 0;
+  let snipe = 0;
+  let creatorAmount = 0;
+  let bundleWallets = 0;
+  let sniperWallets = 0;
+  const early: { wallet: string; slot: number }[] = [];
+  for (const [wallet, b] of bought) {
+    if (wallet === creator) {
+      if (b.slot === creationSlot) creatorAmount += b.amount;
+      continue;
+    }
+    if (b.slot === creationSlot) {
+      bundle += b.amount;
+      bundleWallets++;
+    } else {
+      if (b.slot <= creationSlot + SNIPE_SLOTS) {
+        snipe += b.amount;
+        sniperWallets++;
+      }
+      early.push({ wallet, slot: b.slot });
+    }
+  }
+
+  const pct = (n: number) => Number(((n / supply) * 100).toFixed(1));
+  return {
+    complete: true,
+    creator,
+    creationSlot,
+    bundlePct: pct(bundle),
+    sniperPct: pct(bundle + snipe),
+    creatorPct: pct(creatorAmount),
+    bundleWallets,
+    sniperWallets,
+    earlyBuyers: early
+      .sort((a, b) => a.slot - b.slot)
+      .slice(0, 40)
+      .map((e) => e.wallet),
+  };
+}
+
+// Cached version: each coin is analysed once (results kept in coin_checks).
+const memory = new Map<string, LaunchAnalysis | null>();
+
+export async function analyseLaunch(
+  supabase: SupabaseClient | null,
+  mint: string
+): Promise<LaunchAnalysis | null> {
+  if (memory.has(mint)) return memory.get(mint) ?? null;
+
+  if (supabase) {
+    const { data } = await supabase.from("coin_checks").select("launch").eq("mint", mint).maybeSingle();
+    if (data?.launch) {
+      memory.set(mint, data.launch as LaunchAnalysis);
+      return data.launch as LaunchAnalysis;
+    }
+  }
+
+  let result: LaunchAnalysis | null = null;
+  try {
+    result = await analyseLaunchUncached(mint);
+  } catch (error) {
+    console.error("Launch analysis failed:", mint, error instanceof Error ? error.message : error);
+    return null; // try again next time
+  }
+  memory.set(mint, result);
+  // Only save complete answers; incomplete ones are retried later.
+  if (supabase && result?.complete) {
+    await supabase
+      .from("coin_checks")
+      .upsert({ mint, launch: result, updated_at: new Date().toISOString() }, { onConflict: "mint" });
+  }
+  return result;
+}
