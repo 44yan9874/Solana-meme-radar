@@ -198,6 +198,14 @@ async function runCheckpoints(supabase: SupabaseClient, table: "radar_results" |
     const change = update[`change_${cp.column}`];
     if (pulled || (typeof change === "number" && change <= -90)) update.rugged = true;
 
+    // No price found (data source busy)? Try again next run, unless we're
+    // already well past the checkpoint.
+    if (change === undefined && late < 30 * 60_000) {
+      delete update[`checked_${cp.column}_at`];
+      for (const col of also) delete update[`checked_${col}_at`];
+      if (Object.keys(update).length === 0) continue;
+    }
+
     const { error: updateError } = await supabase
       .from(table)
       .update(update)
