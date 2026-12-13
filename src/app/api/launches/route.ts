@@ -21,6 +21,9 @@ const MIN_VOLUME_USD = 2_000;
 const MIN_GRADUATED_LIQUIDITY_USD = 2_000;
 // ...and a new coin that has fallen below this value has been dumped.
 const MIN_NEW_MARKET_CAP_USD = 1_000;
+// A graduated coin whose pool is under 1% of its "market cap" has a fake
+// or manipulated price (e.g. a $86M coin with a $0.6M pool).
+const MIN_POOL_TO_MARKET_CAP = 0.01;
 // DEX Screener accepts up to 30 coins per request.
 const DEX_BATCH = 30;
 
@@ -97,7 +100,7 @@ export async function GET() {
   const pairsByMint = await getDexPairs(rows.map((row) => row.mint));
   const now = Date.now();
 
-  const hidden = { dead: 0, quiet: 0, copycats: 0 };
+  const hidden = { dead: 0, quiet: 0, copycats: 0, fake: 0 };
 
   const all = rows.map((row) => {
     const pair = pairsByMint.get(row.mint);
@@ -145,6 +148,15 @@ export async function GET() {
         : (coin.marketCap ?? 0) < MIN_NEW_MARKET_CAP_USD;
     if (dead) {
       hidden.dead++;
+      return false;
+    }
+    const mc = coin.marketCap ?? 0;
+    if (
+      coin.dexStatus === "GRADUATED" &&
+      mc > 0 &&
+      (coin.liquidity ?? 0) / mc < MIN_POOL_TO_MARKET_CAP
+    ) {
+      hidden.fake++;
       return false;
     }
     return true;

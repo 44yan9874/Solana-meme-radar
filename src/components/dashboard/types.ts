@@ -69,7 +69,7 @@ export type Launch = {
 
 export type LaunchSummary = {
   checked: number;
-  hidden: { dead: number; quiet: number; copycats: number };
+  hidden: { dead: number; quiet: number; copycats: number; fake?: number };
 };
 
 export type Stats = {

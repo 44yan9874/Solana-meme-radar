@@ -28,6 +28,7 @@ export function NewLaunches({
         <p className="mt-1 text-xs text-gray-600">
           Checked {summary.checked} · hidden: {summary.hidden.quiet} with no trading,{" "}
           {summary.hidden.dead} dead or pulled, {summary.hidden.copycats} copycats
+          {summary.hidden.fake ? `, ${summary.hidden.fake} with fake prices` : ""}
         </p>
       )}
 
