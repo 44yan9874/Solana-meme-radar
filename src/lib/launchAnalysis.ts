@@ -9,8 +9,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 // A coin's launch never changes, so each coin is analysed once and the
 // answer saved in the Supabase "coin_checks" table.
 //
-// Uses Helius: getSignaturesForAddress (paging back to the first trade)
-// and the Parsed Events API (/v1/parsed-events/transactions), which
+// Uses Helius: getTransactionsForAddress (oldest trades first, one call
+// however busy the coin is) and the Parsed Events API (/v1/parsed-events/transactions), which
 // replaced the retired /v0/transactions endpoint.
 
 export type LaunchAnalysis = {
@@ -25,7 +25,6 @@ export type LaunchAnalysis = {
   earlyBuyers: string[]; // first real buyers (not creator, not bundle)
 };
 
-const MAX_PAGES = 10; // 10,000 trades back; busier coins are skipped
 const FIRST_TRADES = 100;
 const SNIPE_SLOTS = 3;
 
@@ -57,27 +56,14 @@ async function rpc<T>(apiKey: string, method: string, params: unknown[]): Promis
   return data.result ?? null;
 }
 
-// Page back through the coin's history to its oldest trades.
+// The coin's first trades, oldest first.
 async function oldestSignatures(apiKey: string, mint: string) {
-  let before: string | undefined;
-  let last: { signature: string; slot: number; err: unknown }[] = [];
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const result = await rpc<{ signature: string; slot: number; err: unknown }[]>(
-      apiKey,
-      "getSignaturesForAddress",
-      [mint, { limit: 1000, ...(before ? { before } : {}) }]
-    );
-    const list = result ?? [];
-    if (list.length < 1000) {
-      // Reached the start. Keep the tail of the previous page too, in case
-      // this page is short.
-      const combined = [...last.slice(-FIRST_TRADES), ...list];
-      return combined.reverse(); // oldest first
-    }
-    last = list;
-    before = list[list.length - 1].signature;
-  }
-  return null; // too busy to reach the start
+  const result = await rpc<{ data?: { signature: string; slot: number; err: unknown }[] }>(
+    apiKey,
+    "getTransactionsForAddress",
+    [mint, { sortOrder: "asc", limit: FIRST_TRADES, transactionDetails: "signatures" }]
+  );
+  return result?.data ?? null;
 }
 
 type ParsedEvent = {
@@ -152,11 +138,7 @@ export async function analyseLaunchUncached(mint: string): Promise<LaunchAnalysi
   };
 
   const sigs = await oldestSignatures(apiKey, mint);
-  if (!sigs) {
-    if (process.env.DEBUG_LAUNCH) console.log("debug: more than", MAX_PAGES * 1000, "trades, skipped");
-    return empty;
-  }
-  if (sigs.length === 0) return empty;
+  if (!sigs || sigs.length === 0) return empty;
 
   const first = sigs.filter((s) => !s.err).slice(0, FIRST_TRADES);
   const [parsed, supply] = await Promise.all([
