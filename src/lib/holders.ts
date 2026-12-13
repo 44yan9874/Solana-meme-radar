@@ -13,13 +13,19 @@ const cache = new Map<string, { percent: number | null; at: number }>();
 type RpcResult<T> = { result?: T; error?: { message?: string } };
 
 async function rpc<T>(url: string, method: string, params: unknown[]): Promise<T | null> {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    cache: "no-store",
-  });
-  if (!response.ok) return null;
+  let response: Response | null = null;
+  // Free Helius plan: on "too many requests" (429), wait and retry.
+  for (const wait of [0, 1200, 3000]) {
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      cache: "no-store",
+    });
+    if (response.status !== 429) break;
+  }
+  if (!response || !response.ok) return null;
   const data = (await response.json()) as RpcResult<T>;
   if (data.error) throw new Error(data.error.message || `${method} failed`);
   return data.result ?? null;

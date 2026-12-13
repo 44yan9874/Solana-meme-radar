@@ -40,15 +40,24 @@ function heliusRpc(apiKey: string) {
   return `https://mainnet.helius-rpc.com/?api-key=${apiKey}`;
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function rpc<T>(apiKey: string, method: string, params: unknown[]): Promise<T | null> {
-  const response = await fetch(heliusRpc(apiKey), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    cache: "no-store",
-  });
-  if (!response.ok) {
-    console.error(`Helius ${method} failed: ${response.status}`);
+  let response: Response | null = null;
+  // The free Helius plan allows only a few requests a second: if we're told
+  // to slow down (429), wait and try again.
+  for (const wait of [0, 1500, 4000]) {
+    if (wait) await sleep(wait);
+    response = await fetch(heliusRpc(apiKey), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      cache: "no-store",
+    });
+    if (response.status !== 429) break;
+  }
+  if (!response || !response.ok) {
+    console.error(`Helius ${method} failed: ${response?.status}`);
     return null;
   }
   const data = (await response.json()) as { result?: T; error?: { message?: string } };
@@ -85,17 +94,22 @@ type ParsedEvent = {
 };
 
 async function parse(apiKey: string, signatures: string[]): Promise<Parsed[]> {
-  const response = await fetch(
-    `https://mainnet.helius-rpc.com/v1/parsed-events/transactions?api-key=${apiKey}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ transactions: signatures.slice(0, 100) }),
-      cache: "no-store",
-    }
-  );
-  if (!response.ok) {
-    console.error("Helius parse failed:", response.status);
+  let response: Response | null = null;
+  for (const wait of [0, 1500, 4000]) {
+    if (wait) await sleep(wait);
+    response = await fetch(
+      `https://mainnet.helius-rpc.com/v1/parsed-events/transactions?api-key=${apiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transactions: signatures.slice(0, 100) }),
+        cache: "no-store",
+      }
+    );
+    if (response.status !== 429) break;
+  }
+  if (!response || !response.ok) {
+    console.error("Helius parse failed:", response?.status);
     return [];
   }
   const data = (await response.json()) as ParsedEvent[];
@@ -141,10 +155,8 @@ export async function analyseLaunchUncached(mint: string): Promise<LaunchAnalysi
   if (!sigs || sigs.length === 0) return empty;
 
   const first = sigs.filter((s) => !s.err).slice(0, FIRST_TRADES);
-  const [parsed, supply] = await Promise.all([
-    parse(apiKey, first.map((s) => s.signature)),
-    totalSupply(apiKey, mint),
-  ]);
+  const parsed = await parse(apiKey, first.map((s) => s.signature));
+  const supply = await totalSupply(apiKey, mint);
   if (process.env.DEBUG_LAUNCH) {
     console.log(`debug: ${sigs.length} oldest sigs, ${first.length} ok, ${parsed.length} parsed, supply ${supply}`);
   }
@@ -233,13 +245,26 @@ export async function analyseLaunchUncached(mint: string): Promise<LaunchAnalysi
 }
 
 // Cached version: each coin is analysed once (results kept in coin_checks).
-const memory = new Map<string, LaunchAnalysis | null>();
+// Only complete answers are remembered; failed ones are retried later.
+const memory = new Map<string, LaunchAnalysis>();
+
+// One analysis at a time, with a short gap, to stay under Helius limits.
+let queue: Promise<unknown> = Promise.resolve();
+function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
+  const run = queue.then(task, task);
+  queue = run.then(
+    () => sleep(400),
+    () => sleep(400)
+  );
+  return run;
+}
 
 export async function analyseLaunch(
   supabase: SupabaseClient | null,
   mint: string
 ): Promise<LaunchAnalysis | null> {
-  if (memory.has(mint)) return memory.get(mint) ?? null;
+  const known = memory.get(mint);
+  if (known) return known;
 
   if (supabase) {
     const { data } = await supabase.from("coin_checks").select("launch").eq("mint", mint).maybeSingle();
@@ -251,12 +276,12 @@ export async function analyseLaunch(
 
   let result: LaunchAnalysis | null = null;
   try {
-    result = await analyseLaunchUncached(mint);
+    result = await oneAtATime(() => analyseLaunchUncached(mint));
   } catch (error) {
     console.error("Launch analysis failed:", mint, error instanceof Error ? error.message : error);
     return null; // try again next time
   }
-  memory.set(mint, result);
+  if (result?.complete) memory.set(mint, result);
   // Only save complete answers; incomplete ones are retried later.
   if (supabase && result?.complete) {
     await supabase
