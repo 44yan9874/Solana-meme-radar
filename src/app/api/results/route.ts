@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 
 // How coins did after the radar scored them (from the radar_results table).
@@ -13,8 +13,8 @@ type Row = {
   name: string | null;
   first_seen_at: string;
   first_score: number | null;
-  max_score: number | null;
-  alerted: boolean;
+  max_score?: number | null;
+  alerted?: boolean;
   price_at_first: string | number | null;
   market_cap_at_first: string | number | null;
   liquidity_at_first: string | number | null;
@@ -71,8 +71,8 @@ function clean(r: Row) {
     name: r.name,
     firstSeenAt: r.first_seen_at,
     score: r.first_score,
-    maxScore: r.max_score,
-    alerted: r.alerted,
+    maxScore: r.max_score ?? r.first_score,
+    alerted: r.alerted ?? true,
     marketCapAtFirst: n(r.market_cap_at_first),
     liquidityAtFirst: n(r.liquidity_at_first),
     change1h: n(r.change_1h),
@@ -93,13 +93,24 @@ const BANDS = [
   { label: "75+", min: 75, max: Infinity },
 ];
 
-export async function GET() {
+// Early alerts all score 60+, so they get their own score bands.
+const EARLY_BANDS = [
+  { label: "60–69", min: -Infinity, max: 70 },
+  { label: "70–79", min: 70, max: 80 },
+  { label: "80+", min: 80, max: Infinity },
+];
+
+// /api/results            -> main radar coins
+// /api/results?source=early -> 🟡 early alerts
+export async function GET(request: NextRequest) {
   if (!supabase) {
     return NextResponse.json({ error: "Supabase not configured" }, { status: 500 });
   }
+  const early = new URL(request.url).searchParams.get("source") === "early";
+  const table = early ? "early_alerts" : "radar_results";
   const since = new Date(Date.now() - DAYS * 24 * 60 * 60 * 1000).toISOString();
   const { data, error } = await supabase
-    .from("radar_results")
+    .from(table)
     .select("*")
     .gte("first_seen_at", since)
     .order("first_seen_at", { ascending: false })
@@ -107,19 +118,20 @@ export async function GET() {
 
   if (error) {
     return NextResponse.json(
-      { error: error.message.includes("radar_results") ? "missing-table" : "Results unavailable" },
+      { error: error.message.includes(table) ? "missing-table" : "Results unavailable", table },
       { status: 500 }
     );
   }
 
   const rows = ((data ?? []) as Row[]).map(clean);
-  const bands = BANDS.map((b) => ({
+  const bands = (early ? EARLY_BANDS : BANDS).map((b) => ({
     label: b.label,
     ...summarise(rows.filter((r) => (r.score ?? 0) >= b.min && (r.score ?? 0) < b.max)),
   }));
 
   return NextResponse.json({
     days: DAYS,
+    source: early ? "early" : "radar",
     overall: summarise(rows),
     alerted: summarise(rows.filter((r) => r.alerted)),
     bands,

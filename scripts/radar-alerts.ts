@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { runRadar, type RadarToken } from "../src/lib/radar";
 import { trackResults } from "./track-results";
 import { isOffensiveName } from "../src/lib/nameFilter";
+import { esc, money, sendTelegram } from "./telegram";
 
 // Runs the radar in the background (GitHub Actions, every ~5 minutes) and
 // sends a Telegram message for each coin that scores ALERT_SCORE or more.
@@ -19,36 +20,6 @@ const botToken = process.env.TELEGRAM_BOT_TOKEN;
 const chatId = process.env.TELEGRAM_CHAT_ID;
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-async function sendTelegram(html: string) {
-  const response = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      chat_id: chatId,
-      text: html,
-      parse_mode: "HTML",
-      disable_web_page_preview: true,
-    }),
-  });
-  const data = (await response.json()) as { ok?: boolean; description?: string };
-  if (!data.ok) throw new Error(`Telegram: ${data.description || response.status}`);
-}
-
-function esc(text: unknown) {
-  return String(text ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function money(n: unknown) {
-  const v = Number(n) || 0;
-  if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(2)}M`;
-  if (v >= 1_000) return `$${(v / 1_000).toFixed(1)}K`;
-  return `$${v.toFixed(0)}`;
-}
 
 function age(minutes: unknown) {
   const m = Number(minutes) || 0;

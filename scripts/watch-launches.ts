@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { createClient } from "@supabase/supabase-js";
+import { EarlyScanner } from "./early-scanner";
 
 // Listens to PumpPortal's free live feed for new Pump.fun coins and
 // graduations, and saves them to the Supabase "launches" table.
@@ -19,6 +20,8 @@ const KEEP_NEW_MS = 24 * 60 * 60 * 1000;
 const KEEP_GRADUATED_MS = 7 * 24 * 60 * 60 * 1000;
 // DRY_RUN=true: only print what arrives, save nothing.
 const DRY_RUN = process.env.DRY_RUN === "true";
+// How often the early-alert scanner looks at the newest coins.
+const EARLY_SCAN_EVERY_MS = 60_000;
 
 type FeedMessage = {
   txType?: string;
@@ -69,6 +72,8 @@ const supabase =
         auth: { persistSession: false, autoRefreshToken: false },
       })
     : null;
+
+const early = supabase && !DRY_RUN ? new EarlyScanner(supabase) : null;
 
 const pendingNew = new Map<string, NewCoinRow>();
 const pendingGraduations = new Map<string, GraduationRow>();
@@ -188,10 +193,13 @@ function listen(until: number): Promise<void> {
     let socket: WebSocket | null = null;
     let saveTimer: ReturnType<typeof setInterval> | null = null;
 
+    let earlyTimer: ReturnType<typeof setInterval> | null = null;
+
     const finish = async () => {
       if (finished) return;
       finished = true;
       if (saveTimer) clearInterval(saveTimer);
+      if (earlyTimer) clearInterval(earlyTimer);
       socket?.close();
       await savePending();
       resolve();
@@ -224,6 +232,24 @@ function listen(until: number): Promise<void> {
         console.error("Save failed:", error);
       });
     }, SAVE_EVERY_MS);
+
+    // Early alerts: every minute, look at coins 2-30 minutes old.
+    if (early) {
+      let scanning = false;
+      const runEarly = async () => {
+        if (scanning || finished) return;
+        scanning = true;
+        try {
+          await early.scan();
+        } catch (error) {
+          console.error("Early scan failed:", error instanceof Error ? error.message : error);
+        } finally {
+          scanning = false;
+        }
+      };
+      setTimeout(runEarly, 15_000);
+      earlyTimer = setInterval(runEarly, EARLY_SCAN_EVERY_MS);
+    }
 
     setTimeout(finish, Math.max(0, until - Date.now()));
     connect();
@@ -260,6 +286,12 @@ async function main() {
   console.log("Graduations seen:", stats.graduations);
   console.log("Feed connections:", stats.connections);
   console.log("Save errors:", stats.saveErrors);
+  if (early) {
+    console.log(
+      `Early scans: ${early.stats.scans}, coins looked at: ${early.stats.candidates}, ` +
+        `passed gates: ${early.stats.passedGates}, early alerts: ${early.stats.alerts}`
+    );
+  }
 
   if (stats.newCoins === 0) {
     // No coins in ~5 minutes means the feed is broken, not quiet.
