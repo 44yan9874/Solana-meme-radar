@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MobileNav, Sidebar } from "@/components/dashboard/Sidebar";
+import { PageShell } from "@/components/dashboard/PageShell";
 import { Panel, ScoreBadge } from "@/components/dashboard/ui";
 import { formatUsd, timeAgo } from "@/components/dashboard/format";
 import { useShowAllNames } from "@/components/dashboard/namePreference";
@@ -81,15 +81,17 @@ export default function AnalyticsPage() {
   const rows = (data?.rows ?? []).filter((r) => !onlyAlerted || r.alerted);
 
   return (
-    <div className="flex min-h-screen bg-[#05040b] text-white [background-image:radial-gradient(ellipse_at_top_left,rgba(124,58,237,0.18),transparent_45%)]">
-      <Sidebar page="analytics" />
-      <main className="min-w-0 flex-1 px-4 pb-28 pt-6 sm:px-6 lg:pb-10">
-        <h1 className="text-2xl font-bold">Results Tracker</h1>
-        <p className="mt-1 max-w-3xl text-sm text-gray-400">
+    <PageShell
+      page="analytics"
+      title="Results Tracker"
+      intro={
+        <>
           Every coin the radar scores is recorded when it&apos;s first spotted, then checked 1 hour,
           6 hours and 24 hours later. This shows whether high scores really do better — and is
           how we tune the score. Last {data?.days ?? 7} days.
-        </p>
+        </>
+      }
+    >
 
         {status === "loading" ? (
           <p className="mt-10 text-gray-500">Loading results…</p>
@@ -247,9 +249,7 @@ export default function AnalyticsPage() {
             </p>
           </>
         )}
-      </main>
-      <MobileNav page="analytics" />
-    </div>
+    </PageShell>
   );
 }
 

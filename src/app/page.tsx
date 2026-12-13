@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Logo, MobileNav, Sidebar, type NavTarget } from "@/components/dashboard/Sidebar";
 import { HIGH_SCORE, Opportunities, type Tab } from "@/components/dashboard/Opportunities";
 import { TokenDetail } from "@/components/dashboard/TokenDetail";
@@ -9,30 +9,10 @@ import { NewLaunches } from "@/components/dashboard/NewLaunches";
 import { Panel, Sparkline, StatusDot } from "@/components/dashboard/ui";
 import { formatCount } from "@/components/dashboard/format";
 import { useShowAllNames } from "@/components/dashboard/namePreference";
+import { useWatchlist } from "@/components/dashboard/watchlist";
 import type { FilterSummary, Launch, LaunchSummary, Stats, Token } from "@/components/dashboard/types";
 
 const REFRESH_MS = 60_000;
-const WATCHLIST_KEY = "smr-watchlist";
-const WATCHLIST_EVENT = "smr-watchlist-change";
-
-// The watchlist is kept in this browser only (localStorage).
-function readWatchlist() {
-  try {
-    return localStorage.getItem(WATCHLIST_KEY) || "[]";
-  } catch {
-    return "[]";
-  }
-}
-
-function subscribeWatchlist(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  window.addEventListener(WATCHLIST_EVENT, onChange);
-  return () => {
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener(WATCHLIST_EVENT, onChange);
-  };
-}
-
 export default function Home() {
   const [tokens, setTokens] = useState<Token[]>([]);
   const [filter, setFilter] = useState<FilterSummary | null>(null);
@@ -48,30 +28,10 @@ export default function Home() {
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [selected, setSelected] = useState<Token | null>(null);
   const [active, setActive] = useState<NavTarget>("dashboard");
-  const watchlistJson = useSyncExternalStore(subscribeWatchlist, readWatchlist, () => "[]");
-  const watchlist = useMemo(() => {
-    try {
-      const list = JSON.parse(watchlistJson);
-      return new Set<string>(Array.isArray(list) ? list.map(String) : []);
-    } catch {
-      return new Set<string>();
-    }
-  }, [watchlistJson]);
+  const { watchlist, toggle: toggleWatch } = useWatchlist();
 
   const isFetchingRef = useRef(false);
   const [showAllNames, setShowAllNames] = useShowAllNames();
-
-  function toggleWatch(address: string) {
-    const next = new Set(watchlist);
-    if (next.has(address)) next.delete(address);
-    else next.add(address);
-    try {
-      localStorage.setItem(WATCHLIST_KEY, JSON.stringify([...next]));
-      window.dispatchEvent(new Event(WATCHLIST_EVENT));
-    } catch {
-      // Storage unavailable (e.g. private mode); nothing to save to.
-    }
-  }
 
   const loadTokens = useCallback(async () => {
     if (isFetchingRef.current) return;

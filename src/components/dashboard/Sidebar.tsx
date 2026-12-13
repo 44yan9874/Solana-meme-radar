@@ -12,11 +12,15 @@ const ITEMS: { id: NavTarget; label: string; icon: string }[] = [
   { id: "alerts", label: "Alerts", icon: "🔔" },
 ];
 
-// Separate pages.
-const PAGES = [{ href: "/analytics", label: "Analytics", icon: "📊" }];
+export type PageId = "dashboard" | "analytics" | "liquidity" | "social" | "settings";
 
-// Shown but not built yet, so nobody mistakes them for working features.
-const SOON = ["Social Intelligence", "Liquidity Tracker", "Settings"];
+// Separate pages.
+const PAGES: { id: PageId; href: string; label: string; icon: string }[] = [
+  { id: "social", href: "/social", label: "Social Intelligence", icon: "💬" },
+  { id: "liquidity", href: "/liquidity", label: "Liquidity Tracker", icon: "💧" },
+  { id: "analytics", href: "/analytics", label: "Analytics", icon: "📊" },
+  { id: "settings", href: "/settings", label: "Settings", icon: "⚙" },
+];
 
 export function Logo() {
   return (
@@ -40,7 +44,7 @@ export function Sidebar({
 }: {
   active?: NavTarget;
   onNavigate?: (target: NavTarget) => void;
-  page?: "dashboard" | "analytics";
+  page?: PageId;
 }) {
   const itemClass = (on: boolean) =>
     `flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${
@@ -78,26 +82,14 @@ export function Sidebar({
             </Link>
           )
         )}
+        <div className="my-2 border-t border-purple-500/10" />
         {PAGES.map((p) => (
-          <Link key={p.href} href={p.href} className={itemClass(page === "analytics")}>
+          <Link key={p.href} href={p.href} className={itemClass(page === p.id)}>
             <span className="w-5 text-center">{p.icon}</span>
             {p.label}
           </Link>
         ))}
 
-        <div className="mt-4 border-t border-purple-500/10 pt-4">
-          {SOON.map((label) => (
-            <div
-              key={label}
-              className="flex items-center justify-between rounded-xl px-3 py-2 text-sm text-gray-600"
-            >
-              {label}
-              <span className="rounded bg-purple-500/10 px-1.5 py-0.5 text-[10px] text-purple-300/70">
-                Soon
-              </span>
-            </div>
-          ))}
-        </div>
       </nav>
 
       <p className="mt-auto px-2 text-[11px] leading-relaxed text-gray-600">
@@ -114,7 +106,7 @@ export function MobileNav({
 }: {
   active?: NavTarget;
   onNavigate?: (target: NavTarget) => void;
-  page?: "dashboard" | "analytics";
+  page?: PageId;
 }) {
   const items = ITEMS.filter((i) => i.id !== "dashboard" && i.id !== "launches");
   return (
@@ -143,15 +135,25 @@ export function MobileNav({
           </Link>
         )
       )}
-      <Link
-        href="/analytics"
-        className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] ${
-          page === "analytics" ? "text-purple-300" : "text-gray-500"
-        }`}
-      >
-        <span className="text-lg leading-none">📊</span>
-        Results
-      </Link>
+      {(
+        [
+          ["analytics", "/analytics", "📊", "Results"],
+          ["settings", "/settings", "⚙", "More"],
+        ] as [PageId, string, string, string][]
+      ).map(([id, href, icon, label]) => (
+        <Link
+          key={id}
+          href={href}
+          className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] ${
+            page === id || (id === "settings" && (page === "social" || page === "liquidity"))
+              ? "text-purple-300"
+              : "text-gray-500"
+          }`}
+        >
+          <span className="text-lg leading-none">{icon}</span>
+          {label}
+        </Link>
+      ))}
     </nav>
   );
 }
