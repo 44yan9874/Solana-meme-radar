@@ -42,6 +42,18 @@ export async function sendTelegram(html: string) {
   if (ids.length && failed.length === ids.length) throw new Error("Telegram: no chat received the message");
 }
 
+// Private messages to you (the owner) only, e.g. "a job has stopped".
+// Set TELEGRAM_ADMIN_CHAT_ID to your own chat ID; subscribers never see these.
+export function adminConfigured() {
+  return !!process.env.TELEGRAM_BOT_TOKEN && !!process.env.TELEGRAM_ADMIN_CHAT_ID?.trim();
+}
+
+export async function sendAdminTelegram(html: string) {
+  const id = process.env.TELEGRAM_ADMIN_CHAT_ID?.trim();
+  if (!process.env.TELEGRAM_BOT_TOKEN || !id) return;
+  await sendTo(id, html);
+}
+
 export function esc(text: unknown) {
   return String(text ?? "")
     .replace(/&/g, "&amp;")
