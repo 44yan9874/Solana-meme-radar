@@ -25,6 +25,7 @@ export default function SettingsPage() {
       <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:hidden">
         {[
           ["/winners", "🏆 Results (3x+)"],
+          ["/charts", "📈 Charts"],
           ["/social", "💬 Social Intelligence"],
           ["/liquidity", "💧 Liquidity Tracker"],
           ["/analytics", "📊 Analytics"],

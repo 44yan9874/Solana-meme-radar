@@ -12,11 +12,19 @@ const ITEMS: { id: NavTarget; label: string; icon: string }[] = [
   { id: "alerts", label: "Alerts", icon: "🔔" },
 ];
 
-export type PageId = "dashboard" | "winners" | "analytics" | "liquidity" | "social" | "settings";
+export type PageId =
+  | "dashboard"
+  | "winners"
+  | "analytics"
+  | "liquidity"
+  | "social"
+  | "charts"
+  | "settings";
 
 // Separate pages.
 const PAGES: { id: PageId; href: string; label: string; icon: string }[] = [
   { id: "winners", href: "/winners", label: "Results (3x+)", icon: "🏆" },
+  { id: "charts", href: "/charts", label: "Charts", icon: "📈" },
   { id: "social", href: "/social", label: "Social Intelligence", icon: "💬" },
   { id: "liquidity", href: "/liquidity", label: "Liquidity Tracker", icon: "💧" },
   { id: "analytics", href: "/analytics", label: "Analytics", icon: "📊" },
@@ -147,7 +155,8 @@ export function MobileNav({
           href={href}
           className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] ${
             page === id ||
-            (id === "settings" && (page === "social" || page === "liquidity" || page === "winners"))
+            (id === "settings" &&
+              (page === "social" || page === "liquidity" || page === "winners" || page === "charts"))
               ? "text-purple-300"
               : "text-gray-500"
           }`}
