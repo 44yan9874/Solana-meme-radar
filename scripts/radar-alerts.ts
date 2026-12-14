@@ -4,6 +4,7 @@ import { runRadar, type RadarToken } from "../src/lib/radar";
 import { trackResults } from "./track-results";
 import { isOffensiveName } from "../src/lib/nameFilter";
 import { esc, money, sendTelegram, telegramConfigured } from "./telegram";
+import { logRugBlock, rugCheck, type RugResult } from "../src/lib/rugCheck";
 
 // Runs the radar in the background (GitHub Actions, every ~5 minutes) and
 // sends a Telegram message for each coin that scores ALERT_SCORE or more.
@@ -29,7 +30,7 @@ function age(minutes: unknown) {
   return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-function buildMessage(t: RadarToken) {
+function buildMessage(t: RadarToken, rug: RugResult) {
   const b = t.scoreBreakdown as
     | { moneyFlow: number; momentum: number; safety: number; social: number; penalty: number }
     | undefined;
@@ -52,6 +53,10 @@ function buildMessage(t: RadarToken) {
         (b.penalty ? ` · −${b.penalty}` : "")
     );
   }
+  lines.push(
+    `🛡 ${esc(rug.summary)}`,
+    `🕒 Rechecked ${Math.max(0, Math.round((Date.now() - rug.checkedAt) / 1000))}s before sending`
+  );
   if (flags.length) {
     lines.push("", ...flags.map((f) => `${f.level === "red" ? "🔴" : "🟡"} ${esc(f.text)}`));
   }
@@ -149,9 +154,27 @@ async function sendAlerts(
   if (error) throw error;
 
   const sent = new Set((already ?? []).map((r) => r.token_address));
-  const fresh = strong.filter((t) => !sent.has(String(t.address))).slice(0, MAX_ALERTS_PER_RUN);
+  const fresh = strong.filter((t) => !sent.has(String(t.address)));
 
   for (const token of fresh) {
+    if (alertedNow.size >= MAX_ALERTS_PER_RUN) break;
+
+    // Last safety check, seconds before sending. Blocked coins aren't
+    // remembered as alerted, so they're checked again next run.
+    const rug = await rugCheck(supabase, {
+      mint: String(token.address),
+      kind: "radar",
+      dexId: (token.dexId as string | null) ?? null,
+      pairAddress: (token.pairAddress as string | null) ?? null,
+      priceThen: Number(token.priceUsd) || null,
+      liquidityThen: Number(token.liquidity) || null,
+    });
+    if (!rug.pass) {
+      console.log(`Rug check blocked ${token.symbol}: ${rug.reasons.join("; ")}`);
+      await logRugBlock(supabase, "radar", String(token.address), String(token.symbol ?? ""), rug);
+      continue;
+    }
+
     // Remember first, so a coin is never alerted twice even if two runs overlap.
     const { error: insertError } = await supabase.from("radar_alerts").insert({
       token_address: String(token.address),
@@ -162,7 +185,7 @@ async function sendAlerts(
       console.log("Skipping (already alerted):", token.symbol, insertError.message);
       continue;
     }
-    await sendTelegram(buildMessage(token));
+    await sendTelegram(buildMessage(token, rug));
     alertedNow.add(String(token.address));
     console.log(`Alert sent: ${token.symbol} (${token.score})`);
   }

@@ -297,6 +297,7 @@ async function main() {
     console.log(
       `Early scans: ${early.stats.scans}, coins looked at: ${early.stats.candidates}, ` +
         `passed gates: ${early.stats.passedGates}, blocked for insiders: ${early.stats.blockedInsiders}, ` +
+        `blocked by rug check: ${early.stats.blockedRug}, ` +
         `early alerts: ${early.stats.alerts}`
     );
   }

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isOffensiveName } from "../src/lib/nameFilter";
 import { analyseLaunch, type LaunchAnalysis } from "../src/lib/launchAnalysis";
+import { logRugBlock, rugCheck, type RugResult } from "../src/lib/rugCheck";
 import { esc, money, sendTelegram, telegramConfigured } from "./telegram";
 
 // 🟡 EARLY alerts: Pump.fun coins in their first 30 minutes that show real
@@ -78,8 +79,10 @@ export class EarlyScanner {
     loadedAt: number;
   } | null = null;
   private alerted = new Set<string>();
+  // Coins the rug check blocked, and when they may be checked again.
+  private blockedUntil = new Map<string, number>();
   private socialsCache = new Map<string, Socials>();
-  stats = { scans: 0, candidates: 0, passedGates: 0, blockedInsiders: 0, alerts: 0 };
+  stats = { scans: 0, candidates: 0, passedGates: 0, blockedInsiders: 0, blockedRug: 0, alerts: 0 };
 
   // dryRun: log what would be alerted, save and send nothing.
   constructor(
@@ -151,7 +154,9 @@ export class EarlyScanner {
     // Cheap checks first, so we only look up coins worth looking at.
     const rows = ((data ?? []) as LaunchRow[]).filter(
       (r) =>
-        !this.alerted.has(r.mint) && !(r.creator && ctx.serialCreators.has(r.creator))
+        !this.alerted.has(r.mint) &&
+        !(r.creator && ctx.serialCreators.has(r.creator)) &&
+        (this.blockedUntil.get(r.mint) ?? 0) < now
     );
     this.stats.candidates += rows.length;
     if (!rows.length) return;
@@ -196,10 +201,29 @@ export class EarlyScanner {
       scored.push({ row, pair, socials, ageMin, copies, launch, score: Math.max(0, score) });
     }
 
-    const toAlert = scored
-      .filter((s) => s.score >= EARLY.alertScore)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, EARLY.maxAlertsPerScan);
+    // Best first. The rug check runs on each one, just before alerting,
+    // until we have enough coins that pass.
+    const toAlert: (typeof scored[number] & { rug: RugResult })[] = [];
+    for (const s of scored.filter((x) => x.score >= EARLY.alertScore).sort((a, b) => b.score - a.score)) {
+      if (toAlert.length >= EARLY.maxAlertsPerScan) break;
+      const rug = await rugCheck(this.supabase, {
+        mint: s.row.mint,
+        kind: "early",
+        dexId: s.pair.dexId ?? null,
+        pairAddress: s.pair.pairAddress ?? null,
+        priceThen: Number(s.pair.priceUsd) || null,
+        liquidityThen: s.pair.liquidity?.usd ?? null,
+      });
+      if (!rug.pass) {
+        this.stats.blockedRug++;
+        // Look again in 5 minutes (e.g. holders may grow); a dumped dev stays blocked anyway.
+        this.blockedUntil.set(s.row.mint, Date.now() + 5 * MIN);
+        console.log(`Rug check blocked ${s.pair.baseToken?.symbol ?? s.row.symbol}: ${rug.reasons.join("; ")}`);
+        if (!this.dryRun) await logRugBlock(this.supabase, "early", s.row.mint, s.pair.baseToken?.symbol ?? s.row.symbol, rug);
+        continue;
+      }
+      toAlert.push({ ...s, rug });
+    }
 
     if (this.dryRun) {
       for (const s of scored.sort((a, b) => b.score - a.score).slice(0, 8)) {
@@ -315,6 +339,7 @@ function earlyMessage(s: {
   ageMin: number;
   copies: number;
   launch: LaunchAnalysis | null;
+  rug: RugResult;
 }) {
   const { row, pair, socials } = s;
   const name = pair.baseToken?.name ?? row.name ?? "New coin";
@@ -346,6 +371,8 @@ function earlyMessage(s: {
       ? `🧺 Bought at launch: insiders ${((s.launch.bundlePct ?? 0) + (s.launch.creatorPct ?? 0)).toFixed(1)}%` +
         ` (creator ${(s.launch.creatorPct ?? 0).toFixed(1)}%)`
       : `🧺 Launch buyers: not checked`,
+    `🛡 ${esc(s.rug.summary)}`,
+    `🕒 Rechecked ${Math.max(0, Math.round((Date.now() - s.rug.checkedAt) / 1000))}s before sending`,
     ...(s.copies
       ? [`⚠ ${s.copies} other coin${s.copies === 1 ? "" : "s"} launched with this name — check the address`]
       : []),
