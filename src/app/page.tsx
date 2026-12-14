@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Logo, MobileNav, Sidebar, type NavTarget } from "@/components/dashboard/Sidebar";
 import { HIGH_SCORE, MIN_SHOWN_SCORE, Opportunities, type Tab } from "@/components/dashboard/Opportunities";
 import { TokenDetail } from "@/components/dashboard/TokenDetail";
-import { MarketOverview, RecentAlerts, ScanningSources } from "@/components/dashboard/SidePanels";
+import { BlockedCoins, MarketOverview, RecentAlerts, ScanningSources } from "@/components/dashboard/SidePanels";
 import { NewLaunches } from "@/components/dashboard/NewLaunches";
 import { Panel, Sparkline, StatusDot } from "@/components/dashboard/ui";
 import { formatCount } from "@/components/dashboard/format";
@@ -240,6 +240,7 @@ export default function Home() {
             <section id="alerts" className="scroll-mt-4">
               <RecentAlerts stats={stats} tokens={visibleTokens} onSelect={setSelected} showAllNames={showAllNames} />
             </section>
+            <BlockedCoins stats={stats} showAllNames={showAllNames} />
           </div>
         </div>
       </main>

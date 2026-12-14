@@ -180,3 +180,72 @@ export function RecentAlerts({
     </Panel>
   );
 }
+
+// Coins that scored high enough for an alert, but the rug check stopped them.
+// Shows that the radar is still working during quiet spells.
+export function BlockedCoins({ stats, showAllNames }: { stats: Stats | null; showAllNames: boolean }) {
+  const [showAll, setShowAll] = useState(false);
+  const blocks = stats?.rugBlocks;
+  const list = showAll ? blocks ?? [] : (blocks ?? []).slice(0, 5);
+
+  return (
+    <Panel className="p-4">
+      <div className="flex items-center justify-between">
+        <h3 className="font-semibold">Blocked for rug risk</h3>
+        <span className="text-xs text-gray-500">{blocks ? `${blocks.length} in 24h` : ""}</span>
+      </div>
+      <p className="mt-1 text-xs text-gray-500">
+        Coins that scored high enough to alert, but the safety check stopped them.
+      </p>
+
+      {stats && blocks === null ? (
+        <p className="mt-3 text-sm text-gray-500">
+          Not switched on yet. Run <code className="text-purple-300">supabase/rug_blocks.sql</code> in Supabase to start
+          logging blocked coins.
+        </p>
+      ) : list.length === 0 ? (
+        <p className="mt-3 text-sm text-gray-500">No coins blocked in the last 24 hours.</p>
+      ) : (
+        <ul className="mt-3 space-y-3">
+          {list.map((b) => (
+            <li key={`${b.token_address}-${b.kind}`}>
+              <a
+                href={`https://dexscreener.com/solana/${b.token_address}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex w-full items-start gap-3 rounded-lg text-left hover:bg-purple-500/5"
+              >
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-red-500/15">
+                  🛑
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">
+                    {!showAllNames && isOffensiveName(b.symbol) ? "[name hidden]" : b.symbol || "Coin"}
+                    <span className="ml-1.5 text-[11px] font-normal text-gray-500">
+                      {b.kind === "early" ? "early alert" : "radar alert"}
+                    </span>
+                  </span>
+                  <span className="block text-xs text-red-300/80">{b.reasons[0] ?? "failed the rug check"}</span>
+                  {b.reasons.length > 1 && (
+                    <span className="block text-[11px] text-gray-500">+{b.reasons.length - 1} more reason(s)</span>
+                  )}
+                  <span className="block text-[11px] text-gray-600">{timeAgo(b.blocked_at)} · opens DEX Screener</span>
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {(blocks?.length ?? 0) > 5 && (
+        <button
+          type="button"
+          onClick={() => setShowAll(!showAll)}
+          className="mt-3 w-full rounded-lg border border-purple-500/20 py-1.5 text-xs text-purple-200 hover:bg-purple-500/10"
+        >
+          {showAll ? "Show fewer" : `Show all ${blocks?.length}`}
+        </button>
+      )}
+    </Panel>
+  );
+}

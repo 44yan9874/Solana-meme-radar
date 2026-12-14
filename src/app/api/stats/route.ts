@@ -119,11 +119,28 @@ export async function GET() {
     .select("token_address, symbol, first_score, first_seen_at")
     .order("first_seen_at", { ascending: false })
     .limit(30);
-  const [launchesPerHour, runsResult, earlyResult] = await Promise.all([
+  // Coins the rug check stopped in the last 24 hours (needs supabase/rug_blocks.sql).
+  const rugBlocksQuery = supabase
+    .from("rug_blocks")
+    .select("token_address, symbol, alert_kind, reasons, blocked_at")
+    .gte("blocked_at", new Date(Date.now() - 24 * HOUR).toISOString())
+    .order("blocked_at", { ascending: false })
+    .limit(30);
+  const [launchesPerHour, runsResult, earlyResult, rugBlocksResult] = await Promise.all([
     hourlyLaunches,
     runs,
     earlyAlerts,
+    rugBlocksQuery,
   ]);
+  const rugBlocks = rugBlocksResult.error
+    ? null
+    : (rugBlocksResult.data ?? []).map((b) => ({
+        token_address: b.token_address,
+        symbol: b.symbol,
+        kind: b.alert_kind,
+        reasons: b.reasons ?? [],
+        blocked_at: b.blocked_at,
+      }));
   // Main (🟢) and early (🟡) alerts together, newest first.
   const allAlerts = [
     ...(alertsResult.data ?? []).map((a) => ({ ...a, kind: "confirmed" as const })),
@@ -145,6 +162,7 @@ export async function GET() {
     graduated24h,
     alerts24h,
     recentAlerts: allAlerts,
+    rugBlocks,
     sources: {
       pumpfun: lastLaunch,
       liquidity: lastLiquidity,

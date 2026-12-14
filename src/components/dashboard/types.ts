@@ -92,6 +92,15 @@ export type Stats = {
     alerted_at: string;
     kind?: "confirmed" | "early";
   }[];
+  // Coins that scored high enough to alert but the rug check stopped.
+  // null = the rug_blocks table hasn't been created in Supabase yet.
+  rugBlocks?: {
+    token_address: string;
+    symbol: string | null;
+    kind: string;
+    reasons: string[];
+    blocked_at: string;
+  }[] | null;
   sources: {
     pumpfun: string | null;
     liquidity: string | null;
